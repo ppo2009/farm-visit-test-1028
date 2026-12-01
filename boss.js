@@ -809,12 +809,32 @@
     const oldNos = ck.split('｜').map(p => p.trim()).filter(p => /非當下拍攝|非現場即時拍攝/.test(p)).map(p => (p.match(/^第(\d+)張/) || [])[1]).filter(Boolean);
     const nosMy = '／အမှတ် ' + oldNos.join('、') + ' ပုံသည် ထိုအချိန်က ရိုက်ထားခြင်း မဟုတ်ပါ'; // 緬文照譯稿 F2（只寫張數的舊句照舊）
     if (old) out.push({ k: 'old', txt: oldNos.length === old ? '📷 第 ' + oldNos.join('、') + ' 張非當下拍攝' + nosMy : '📷 ' + old + ' 張非當下拍攝' });
+    // 提交前審查 Q4／BOSS-3（第29任）：相簿照片沒有拍攝時間、檔案時間又是剛剛的（手機寫「無法確認是不是現拍」）也標出來、算可疑——
+    //   可能是舊照片轉存過，原本整段以「第N張（相簿）：」開頭被下面那條濾掉，主管頁看不到
+    const unsureNos = ck.split('｜').map(p => p.trim()).filter(p => /無法確認是不是現拍/.test(p)).map(p => (p.match(/^第(\d+)張/) || [])[1] || '?');
+    if (unsureNos.length) out.push({ k: 'unsure', txt: '📷 第 ' + unsureNos.join('、') + ' 張沒有拍攝時間，無法確認是不是現拍' });
     if (/照片.{0,8}(無關|不相關)|與田間無關/.test(String(v.issue || '') + String(v.summary || ''))) out.push({ k: 'ai', txt: '🤖 AI：照片與田間無關' });
     if (/^【簡易翻譯】/.test(String(v.summary || ''))) out.push({ k: 'simple', txt: '🔤 簡易翻譯' });
     ck.split('｜').map(p => p.trim()).filter(p => p && !/非當下拍攝|非現場即時拍攝|位置不符|無定位|^現場拍攝$|^第\d+張（[^）]*）：/.test(p)).forEach(p => out.push({ k: 'other', txt: '⚠ ' + p.slice(0, 40) }));
+    const late = lateUploadDays(v);
+    if (late) out.push({ k: 'lateup', txt: `⏱ 晚 ${late} 天才上傳（${String(v.recv).slice(5, 16)} 收到）` });
     return out;
   }
-  const isSuspicious = v => flagsOf(v).some(f => f.k === 'loc' || f.k === 'old' || f.k === 'ai');
+  /**
+   * 晚幾天才上傳：收件日比拜訪日晚 1 天以上（離線好幾天才連上網路）。第29任 時間不符調查 A6：原本主管頁看不到收件時間。
+   * 例：11/26 拜訪、12/01 才收到 → 5。舊後台沒給收件時間、或日期讀不懂 → 0
+   */
+  function lateUploadDays(v) {
+    // 提交前審查（第29任）：用「手機按儲存」到「收件」實際經過的時間算，滿 24 小時才算晚一天
+    //   後台-1／BOSS-4：總經理改拜訪日期只動拜訪時間，用拜訪時間算會被說成業務晚上傳 → 改用手機時間（沒有才用拜訪時間）
+    //   BOSS-2：原本只比日期，昨天 23:55 存、今天 00:05 收到也算晚 1 天
+    const msOf = s => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d{1,2}):(\d\d)/.exec(String(s || '')); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : NaN; };
+    const saved = isFinite(msOf(v.saved)) ? msOf(v.saved) : msOf(v.time), recv = msOf(v.recv);
+    if (!isFinite(saved) || !isFinite(recv)) return 0;
+    const days = Math.floor((recv - saved) / 86400000);
+    return days >= 1 && days <= 366 ? days : 0; // 手機時鐘壞掉差一年以上的不算（照片時間檢查另有註記）
+  }
+  const isSuspicious = v => flagsOf(v).some(f => f.k === 'loc' || f.k === 'old' || f.k === 'ai' || f.k === 'unsure');
   const SEEN_KEY = 'boss-seen-visits';
   function seenSet() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function markSeen(id) {
@@ -827,7 +847,11 @@
   /** 可疑拜訪：最近 7 天、有位置不符／非當下拍攝／AI 判斷無關、這台電腦還沒按「已看過」的 */
   function suspiciousList() {
     const from = addDays(state.data.today, -6), seen = seenSet();
-    return hideTest(state.data.visits).filter(v => v.time.slice(0, 10) >= from && isSuspicious(v) && !seen[v.id]).sort((a, b) => b.time.localeCompare(a.time));
+    // 第29任 時間不符調查 A6：拜訪時間 7 天前、這 7 天內才上傳的（離線很久）也要列，不然永遠進不了可疑清單
+    // 提交前審查 BOSS-1：收件日要是真的日期、不晚於今天才算（「不明」這種字串比大小會大於任何日期；日報 realDay 同一規則）
+    const rd = v => { const d = String(v.recv || '').slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(d) && d <= state.data.today ? d : ''; };
+    const recent = v => v.time.slice(0, 10) >= from || (!!rd(v) && rd(v) >= from);
+    return hideTest(state.data.visits).filter(v => recent(v) && isSuspicious(v) && !seen[v.id]).sort((a, b) => b.time.localeCompare(a.time));
   }
   function briefUnreadCount() {
     const d = state.data;
@@ -1344,7 +1368,8 @@
     const days = Array.from({ length: 21 }, (_, i) => addDays(monday, i));
     const ev = {}; days.forEach(d => { ev[d] = []; });
     // 抓BUG第4輪 主管組2：日曆也照「隱藏測試資料」排除測試帳號的拜訪、客戶（今天、紀錄表都排除了，日曆漏掉 → 跟首頁對不上）
-    hideTest(state.data.visits).forEach(v => {
+    // 第29任 時間不符調查 A5：資料是收件順序，補傳的早上那筆原本排在中午那筆下面 → 同一天照拜訪時間排
+    hideTest(state.data.visits).slice().sort((a, b) => String(a.time).localeCompare(String(b.time))).forEach(v => {
       const d = v.time.slice(0, 10);
       if (ev[d]) ev[d].push(`<button class="ev visit" data-go="${esc(v.cid)}">${sdot(v.staff)}✅ ${esc(v.time.slice(11, 16))} ${esc(v.name)}</button>`);
     });

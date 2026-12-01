@@ -3619,6 +3619,19 @@
   }
   /* ───── 照片：讀拍攝時間與照片定位、壓縮、印浮水印 ───── */
   /** 讀 JPEG 的拍攝時間（0x9003）和 GPS；讀不到的欄位就是 null */
+  /**
+   * 照片 EXIF 拍攝時間（年月日時分秒，沒有時區）換成真正的時間點（第29任 時間不符調查 P4、P6）：
+   * - 照片有記自己的時區（zone，例 +06:30）：照那個時區換，手機時區設錯也對
+   * - 沒有：照手機時區換（相機跟手機同一台，時鐘同一套）
+   * - 沒設時鐘的相機會寫 0000:00:00 這種壞值：年份不到 2000、月日時分秒超出範圍 → 當作沒有拍攝時間（原本寫成 1899 年）
+   */
+  function exifDate(m, zone) {
+    const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4], m[5], m[6]].map(Number);
+    if (y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null;
+    if (!zone) return new Date(y, mo - 1, d, h, mi, s);
+    const offMin = (zone[1] === '-' ? -1 : 1) * (Number(zone[2]) * 60 + Number(zone[3]));
+    return new Date(Date.UTC(y, mo - 1, d, h, mi, s) - offMin * 60000);
+  }
   function exifInfo(buf) {
     const out = { date: null, lat: null, lng: null };
     try {
@@ -3639,10 +3652,12 @@
           const ifd0 = u32(4);
           const exifPtr = findTag(ifd0, 0x8769);
           if (exifPtr >= 0) {
-            const dt = findTag(u32(exifPtr + 8), 0x9003);
+            const sub = u32(exifPtr + 8), dt = findTag(sub, 0x9003);
             if (dt >= 0) {
               const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(readStr(u32(dt + 8), u32(dt + 4)));
-              if (m) out.date = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+              const tz = findTag(sub, 0x9011); // OffsetTimeOriginal，例「+06:30」：照片自己記的時區（第29任 時間不符調查 P4）
+              const zone = tz >= 0 && u32(tz + 4) > 4 ? /^([+-])(\d\d):(\d\d)$/.exec(readStr(u32(tz + 8), u32(tz + 4))) : null; // 7 個字元（含結尾）放在別處，用位置去讀
+              if (m) out.date = exifDate(m, zone);
             }
           }
           const gpsPtr = findTag(ifd0, 0x8825);
@@ -3673,7 +3688,16 @@
       img.src = URL.createObjectURL(file);
     });
   }
-  const fmtTime = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; // 照片 EXIF 拍攝時間（相機記的當地時間）用
+  /**
+   * 照片拍攝時間寫成緬甸時間（含校正過的手機時差），跟拜訪時間、現場拍照浮水印同一套。
+   * 第29任 時間不符調查 P2、P3：原本用手機時區寫，台灣手機的照片時間會比緬甸的拜訪時間多 90 分鐘
+   */
+  /** 手機時差：跟後台 visitTiming_ 同一規則，超過 7 天就不採用（提交前審查 Q2、Q3：不然照片、上傳清單跟後台的拜訪時間差好幾天） */
+  const usableOffset = off => (Math.abs(Number(off) || 0) > 7 * 86400000 ? 0 : (Number(off) || 0));
+  const fmtTime = d => {
+    const mm = new Date(d.getTime() + usableOffset(state.clockOff) + 390 * 60000);
+    return `${mm.getUTCFullYear()}-${pad(mm.getUTCMonth() + 1)}-${pad(mm.getUTCDate())} ${pad(mm.getUTCHours())}:${pad(mm.getUTCMinutes())}`;
+  };
   /** 0.5.16 第2輪 低：現場拍照的浮水印時間用緬甸時間（含校正過的手機時差），手機時區不是緬甸也一致 */
   const mmStamp = () => {
     const d = new Date(Date.now() + (Number(state.clockOff) || 0) + 390 * 60000);
@@ -3681,6 +3705,20 @@
   };
 
   /** 一張照片 → { blob, check, source }。相機：檢查是不是現場即時拍；相簿：記下照片本身的拍攝時間和定位 */
+  /**
+   * 相簿照片的檢查文字。
+   * 第29任 時間不符調查 P5：照片裡沒有拍攝時間（iPhone 拿掉、通訊軟體轉存）時只剩檔案時間，相簿選檔的檔案時間常常是「剛剛」——
+   *   原本照樣寫「拍攝 剛剛的時間」、不標非當下，舊照片看起來像現拍。改成寫明「沒有拍攝時間（檔案時間 …）」，
+   *   檔案時間是剛剛的再加「無法確認是不是現拍」；檔案時間本身就舊的照舊標非當下拍攝。
+   */
+  const albumHead = (info, taken) => (info.date ? '拍攝 ' + fmtTime(taken) : taken ? '沒有拍攝時間（檔案時間 ' + fmtTime(taken) + '）' : '沒有拍攝時間');
+  function albumCheck(info, taken, old) {
+    const parts = [albumHead(info, taken)];
+    if (info.lat !== null) parts.push('照片定位 ' + info.lat + ',' + info.lng);
+    if (old) parts.push('非當下拍攝');
+    else if (!info.date) parts.push('無法確認是不是現拍');
+    return parts.join('，');
+  }
   async function processPhoto(file, source) {
     const info = exifInfo(await file.slice(0, 256 * 1024).arrayBuffer());
     // iPhone 會把照片裡的拍攝時間拿掉，這時改看檔案時間
@@ -3688,12 +3726,7 @@
     const old = taken && Math.abs(Date.now() - taken.getTime()) > 10 * 60 * 1000;
     let check;
     if (source === '相機') check = old ? '非現場即時拍攝（可能是相簿舊圖）' : '現場拍攝';
-    else {
-      const parts = [taken ? '拍攝 ' + fmtTime(taken) : '沒有拍攝時間'];
-      if (info.lat !== null) parts.push('照片定位 ' + info.lat + ',' + info.lng);
-      if (old) parts.push('非當下拍攝');
-      check = parts.join('，');
-    }
+    else check = albumCheck(info, taken, old);
 
     const img = await loadImage(file);
     const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -3705,7 +3738,7 @@
     URL.revokeObjectURL(img.src);
     const lines = source === '相機'
       ? [mmStamp(), state.gps ? `${state.gps.lat}, ${state.gps.lng} ±${state.gps.acc}m` : '無定位']
-      : ['相簿上傳｜' + (taken ? '拍攝 ' + fmtTime(taken) : '沒有拍攝時間'), info.lat !== null ? `照片定位 ${info.lat}, ${info.lng}` : '照片沒有定位'];
+      : ['相簿上傳｜' + albumHead(info, taken), info.lat !== null ? `照片定位 ${info.lat}, ${info.lng}` : '照片沒有定位']; // 提交前審查 Q1：浮水印跟檢查文字同一套（沒拍攝時間不寫「拍攝 檔案時間」）
     if (source === '相機' && check !== '現場拍攝') lines.push('⚠ ' + check);
     const fs = Math.max(14, Math.round(w / 40));
     ctx.font = `600 ${fs}px sans-serif`;
@@ -4662,10 +4695,12 @@
     const addedHere = (await myLocal('localCustomers')) || [];
     return fromServer.concat(addedHere);
   }
+  /** 上傳清單一筆的時間：手機存檔時間＋存檔當時的時差（7 天內才採用，同後台），跟後台記的拜訪時間一樣 */
+  const queueMs = v => Number(v.deviceTime) + usableOffset(v.clockOffset);
   async function renderQueue() {
     // 0.4.54 第6任檢查：同一支手機換人登入，別人的紀錄不列、不算「沒上傳」（上傳本來就只送自己帳號的，算進來會永遠掛著）
     const qcfg = (await Store.getMeta('config')) || {};
-    const all = (await Store.allVisits()).filter(v => !v.account || !qcfg.account || v.account === qcfg.account).sort((a, b) => b.deviceTime - a.deviceTime);
+    const all = (await Store.allVisits()).filter(v => !v.account || !qcfg.account || v.account === qcfg.account).sort((a, b) => queueMs(b) - queueMs(a)); // 提交前審查 Q5：照顯示的時間排
     const pending = all.filter(v => v.status === 'pending');
     const rejected = all.filter(v => v.status === 'rejected').length;
     const ticks = (await mineTicks()).length; // 只算自己帳號的打勾（自行審查 S1）
@@ -4684,7 +4719,7 @@
       hw.textContent = left ? `⏳ ${pending.length + ticks} 筆沒上傳` : rejected ? `⚠ ${rejected} 筆被拒` : '';
     } // 第24任 第六批①
     $('queueList').innerHTML = all.filter((v, i) => i < 12 || v.status === 'rejected').map(v => { // 第28任：被拒的就算比較舊也列出來（要看得到原因）
-      const d = new Date(Number(v.deviceTime) + 390 * 60000); // 0.5.16 第2輪 低：緬甸時間（下面用 getUTC*），手機時區不是緬甸也不會差一天
+      const d = new Date(queueMs(v) + 390 * 60000); // 0.5.16 第2輪 低：緬甸時間（下面用 getUTC*），手機時區不是緬甸也不會差一天；第29任 時間不符調查 M5：加上存檔時的時差，跟後台記的拜訪時間一樣
       const tag = v.status === 'uploaded' ? '<span class="pill ok">已上傳 တင်ပြီး</span>'
         : v.status === 'rejected' ? '<span class="pill late">被拒 ပယ်ခံရ</span>' : '<span class="pill wait">等上傳 စောင့်နေ</span>';
       const n = Array.isArray(v.photos) && v.photos.length ? v.photos.length : (v.photoCount || (v.photo ? 1 : 0));
@@ -4725,7 +4760,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261125-203835'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261201-221021'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
