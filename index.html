@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261201-221021">
+<meta name="app-build" content="build-20261201-231631">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -106,6 +106,10 @@ li.assigned .meta{display:block;color:var(--muted);font-size:1rem;margin-top:2px
 .cropsum{font-size:.95rem;color:var(--muted);margin:0 0 12px;padding:0 4px}
 .cropsum[hidden]{display:none}
 .media2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* 抓BUG第27輪 手機1（第29任）：「名字　看種植紀錄 ›」按鈕原本不會縮也不換行（.btn2.small flex:none），長名字把 360 寬整頁撐破 → 這兩個清單的按鈕可以換行、後面的字換到下一行 */
+/* 第27輪提交前審查 手機CSS-1：原本改成彈性排版換行，後面「｜編號｜地點」一律掉到下一行、開頭孤零零一個「｜」→ 這兩個清單改回一般文字排版，字接在按鈕後面、放不下才換行 */
+#endedFarmers li,#csList li{display:block}
+#endedFarmers [data-endedcid],#csList [data-endedcid]{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;vertical-align:middle}
 .big.recsmall{min-height:44px;flex-direction:row;gap:8px;margin-top:8px;width:100%}
 .big.recsmall svg{width:20px;height:20px}
 .rechint{margin:4px 0 0;text-align:center;font-size:.8rem;color:var(--muted)}.rechint.warn{color:var(--chili);font-weight:700} /* 0.4.94 錄音上限、倒數（最後 10 秒紅字） */

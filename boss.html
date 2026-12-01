@@ -194,6 +194,9 @@ footer.wrap{margin-top:24px}
 .admin .admcust>summary{cursor:pointer}
 .admin .admrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .admin .admrow input,.admin .admrow select{max-width:100%}
+/* 抓BUG第27輪 主管2、3（第29任）：選項接了緬文變很長，下拉撐出手機畫面（整頁可以左右滑）→ 標題和下拉包的 label 不超過一列，下拉不超過 label */
+.admin .admrow label,.aidiag label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;min-width:0}
+.admin .admrow label select,.aidiag select{min-width:0;max-width:100%}
 .admin .admrow small{display:block;color:var(--muted, #777)}
 .admin #admQ{width:100%;max-width:420px}
 .admin .admrow button .my{display:block;margin-left:0} /* 按鈕裡的緬文自己一行，窄螢幕不會跟中文黏在一起被拆字 */

@@ -825,6 +825,7 @@
    * 例：11/26 拜訪、12/01 才收到 → 5。舊後台沒給收件時間、或日期讀不懂 → 0
    */
   function lateUploadDays(v) {
+    if (v.lateDays != null) return Number(v.lateDays) || 0; // 抓BUG第27輪：新後台直接給（跟日報同一個數）；舊後台沒給才照下面自己算
     // 提交前審查（第29任）：用「手機按儲存」到「收件」實際經過的時間算，滿 24 小時才算晚一天
     //   後台-1／BOSS-4：總經理改拜訪日期只動拜訪時間，用拜訪時間算會被說成業務晚上傳 → 改用手機時間（沒有才用拜訪時間）
     //   BOSS-2：原本只比日期，昨天 23:55 存、今天 00:05 收到也算晚 1 天
@@ -832,7 +833,7 @@
     const saved = isFinite(msOf(v.saved)) ? msOf(v.saved) : msOf(v.time), recv = msOf(v.recv);
     if (!isFinite(saved) || !isFinite(recv)) return 0;
     const days = Math.floor((recv - saved) / 86400000);
-    return days >= 1 && days <= 366 ? days : 0; // 手機時鐘壞掉差一年以上的不算（照片時間檢查另有註記）
+    return days >= 1 && days < 366 ? days : 0; // 手機時鐘壞掉差一年以上的不算（照片時間檢查另有註記；366 天門檻同後台）
   }
   const isSuspicious = v => flagsOf(v).some(f => f.k === 'loc' || f.k === 'old' || f.k === 'ai' || f.k === 'unsure');
   const SEEN_KEY = 'boss-seen-visits';
