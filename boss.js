@@ -297,6 +297,8 @@
   const visitsOf = id => (state.hist[id] || state.data.visits.filter(v => v.cid === id)).slice().sort((a, b) => b.time.localeCompare(a.time));
   /* 第27任 2026-11-18 董事長「主管的網頁第幾週還沒改成第幾天」：改成跟手機一樣，從客戶的種植日期算「種植第 N 天／作物生長天數」。
      沒填種植日期、日期在後面（還沒種）就不寫天數；量測提醒照試作開始日排，字也改成「試作第 N 天該量測」 */
+  /** 作物能不能改生長天數：手機自己加的「其他」不在試算表選單分頁，後台一定存不起來（抓BUG第28輪 主管B8）。還沒設天數的作物照樣能改 */
+  const cropInMenu = crop => String(crop || '').trim() !== '其他';
   const cropDaysOf = crop => { const n = Number(((state.data && state.data.cropDays) || {})[String(crop || '').trim()]); return n > 0 ? n : 0; };
   const growDayOf = (c, date) => {
     const pd = String((c && c.plantDate) || '').slice(0, 10), d = String(date || '').slice(0, 10);
@@ -535,7 +537,8 @@
     setData(Array.isArray(r.harvestSoon) ? { harvestSoon: r.harvestSoon } : {});
     if ($('custDetail')) refreshCustDetail(key);
     // 抓BUG第6輪 主管組2：回訪日、種植日期改了，左邊客戶清單（逾期標籤、要注意的）和上方「今天」紅點也跟著重畫
-    const cl = $('custList'); if (cl && kind !== 'text') { cl.innerHTML = renderCustList(); bindGo(cl); }
+    // 抓BUG第28輪 主管B2：跟搜尋框重畫清單同一套（bindCustList 接分組收合記錄＋bindGo、biDom 補「今天該回訪」等標籤的緬文）
+    const cl = $('custList'); if (cl && kind !== 'text') { cl.innerHTML = renderCustList(); bindCustList(cl); biDom(cl); }
     if (typeof paintNav7 === 'function') paintNav7();
   }
   /* 第26任 2026-11-18 董事長「業務填錯生長週期，主管後台要能改」：客戶履歷每筆拜訪（結案那筆除外）可以改生長階段 */
@@ -737,7 +740,9 @@
       const open = (d.tasks || []).filter(t => t.status === '待辦' && t.account === s.account).length;
       const late = active().filter(c => c.staff === s.name && dueState(c) === 'late').length;
       const ts = (d.trials || []).filter(t => t.staff === s.name), n = st => ts.filter(t => t.status === st).length;
-      const measure = ts.filter(t => measureDue(t, custOf(t.cid).lastVisit, d.today)).length;
+      // 抓BUG第28輪 主管1：剛拜訪、還在等 AI 處理的不算該量測（客戶清單 attnOf、逾期回訪 dueState 都看 visitingNow）
+      //   提交前審查：處理中那筆如果還沒到量測點，照樣該量測 → 用「處理中那筆的日期」當最後拜訪日去算，不是一律不算
+      const measure = ts.filter(t => { const c = custOf(t.cid); return measureDue(t, visitingNow(c) ? newestVisitDay(c.id) : c.lastVisit, d.today); }).length;
       const wk = weekCompare(s.name);
       const drop = !wk.partial && wk.prev >= 3 && wk.now < wk.prev * 0.8; // 比上週少兩成以上才標紅；上週太少（<3）不比
       const last = d.visits.filter(v => v.staff === s.name).map(v => v.time).sort().pop();
@@ -1413,6 +1418,9 @@
   function visitingNow(c) { const nv = newestVisitDay(c.id); return !!nv && (!c.lastVisit || nv > c.lastVisit) && nv >= addDays(state.data.today, -6); }
   function attnOf(c) {
     const d = state.data, s = dueState(c);
+    // 抓BUG第28輪 第二批提交前審查：處理中那筆還沒到量測點時照樣該量測（跟業務卡片同一套：用處理中那筆的日期去算）
+    const pendingMw = visitingNow(c) ? measureDue(activeTrialOf(c.id), newestVisitDay(c.id), d.today) : null;
+    if (pendingMw) return { cls: 'p-red', text: `試作第 ${pendingMw * 7} 天該量測／နှိုင်းယှဉ် ${pendingMw * 7} ရက်မြောက် တိုင်းတာရန်`, rank: 1.5 };
     if (visitingNow(c)) return { cls: 'p-grn', text: `${md(newestVisitDay(c.id))} 拜訪（處理中）／${md(newestVisitDay(c.id))} သွားရောက်မှု（လုပ်ဆောင်နေဆဲ）`, rank: 3 }; // 剛拜訪、還沒處理完：不算逾期
     if (isActive(c) && s === 'late') return { cls: 'p-red', text: `逾期 ${daysBetween(c.nextDue, d.today)} 天／ရက်ကျော် ${daysBetween(c.nextDue, d.today)} ရက်`, rank: 0 };
     if (isActive(c) && s === 'due') return { cls: 'p-yel', text: '今天該回訪', rank: 1 };
@@ -1474,19 +1482,21 @@
   const trialCatMy = cat => (cat === '試作' ? 'နှိုင်းယှဉ်' : BI[cat] || '');
   const trialCatBi = cat => (trialCatMy(cat) ? cat + '／' + trialCatMy(cat) : cat);
   /** 進行中標籤：有種植天數「推廣／緬文 種植第 N 天…」；沒有「推廣中／緬文 進行中緬文」——中文都在斜線前（抓BUG第18輪 主管1：原本「中」黏在緬文後面） */
-  const trialPillText = (cat, grow) => (grow ? trialCatBi(cat) + ' ' + grow : cat + '中／' + (trialCatMy(cat) ? trialCatMy(cat) + ' ' : '') + 'လုပ်ဆောင်ဆဲ');
+  const trialPillText = (cat, grow) => (grow ? trialCatBi(cat) + ' ' + grow : cat + '中／' + (trialCatMy(cat) ? trialCatMy(cat) + '・' : '') + 'လုပ်ဆောင်ဆဲ'); // 抓BUG第28輪 主管B4：中間用「・」不用空格（空格會接成清單裡沒有的一整段，緬文對照改不到）
   const kindBi = k => { const my = k === '試作農民' ? admKindMy('對照農民') : BI[k]; return my ? k + '／' + my : k; };
   const listCropBi = c => (c === '其他' ? '其他／အခြား' : cropText(c));
   const REGION_EN = { 曼德勒區: 'Mandalay', 仰光區: 'Yangon', 奈比多區: 'Nay Pyi Taw' };
   const REGION_MY = { 曼德勒區: 'မန္တလေးတိုင်း', 仰光區: 'ရန်ကုန်တိုင်း', 奈比多區: 'နေပြည်တော်' }; // 第29任：照 Gemini 譯稿 J7（原本先放英文）
   const regionBi = s => String(s).replace(/曼德勒區|仰光區|奈比多區/g, m => m + ' ' + REGION_MY[m]);
   const NO_STAFF = '（未指派）';
+  /** 緬文數字（字元代碼 0x1040～0x1049）換成 0-9；後台存電話一律是 0-9（抓BUG第28輪 主管B6） */
+  const asciiDigits = s => String(s).split('').map(ch => { const n = ch.charCodeAt(0) - 0x1040; return n >= 0 && n <= 9 ? String(n) : ch; }).join('');
   /** 符合篩選的客戶。有打搜尋字時找全部客戶（不限「要注意的」），找不到人才不會以為客戶不見 */
   function custFiltered() {
-    const f = state.cf, q = f.q.trim().toLowerCase();
+    const f = state.cf, q = asciiDigits(f.q.trim().toLowerCase()); // 抓BUG第28輪 主管B6：緬文鍵盤打的電話（緬文數字）也找得到
     // 0.4.85 中4（第11任 0.4.84 清單）：搜尋框寫「搜尋全部客戶」→ 有搜尋字時真的搜全部，不受業務、地區、類型篩選限制；
     // 篩選本身沒動，清空搜尋就回到原本的篩選
-    if (q) return state.data.customers.filter(c => [c.name, c.phone, c.id, c.crop, c.crop ? cropText(String(c.crop)) : '', c.area, c.area ? regionBi(String(c.area)) : ''].some(x => String(x == null ? '' : x).toLowerCase().includes(q))); // 0.5.18 C3：畫面上作物寫「英文／緬文」，用看到的字也要搜得到
+    if (q) return state.data.customers.filter(c => [c.name, c.phone, c.id, c.crop, c.crop ? cropText(String(c.crop)) : '', c.area, c.area ? regionBi(String(c.area)) : ''].some(x => asciiDigits(String(x == null ? '' : x).toLowerCase()).includes(q))); // 第二批提交前審查：比的欄位也轉 0-9（名字裡有緬文數字照樣搜得到） // 0.5.18 C3：畫面上作物寫「英文／緬文」，用看到的字也要搜得到
     return state.data.customers.filter(c => (!f.staff || (c.staff || NO_STAFF) === f.staff) && (!f.area || c.area === f.area) && (!f.type || (c.kind || c.type || '農民') === f.type) /* 0.5.11 低B：篩選照一般／試作／推廣農民 */
       && (f.show !== 'attn' || listAttnOf(c)));
   }
@@ -1590,6 +1600,10 @@
     const hasAcct = new Set((state.data.staffList || []).map(s => s.name)), off = new Set(state.data.staffOff || []);
     const staffNames = uniq((state.data.staffList || []).map(s => s.name).concat(cs.map(c => c.staff || NO_STAFF)))
       .map(n => (n === NO_STAFF || hasAcct.has(n) ? n : [n, n + (off.has(n) ? '（已停用／ပိတ်ထားပြီး）' : '（沒有帳號／အကောင့် မရှိ）')])); // 0.4.94（第五輪 8）：停用的寫「已停用」
+    // 抓BUG第28輪 主管B7：選的值已經不在選項裡就清掉（下拉會顯示第一項「全部」，篩選卻還在，主管看不出卡在哪）
+    const typeOpts = ['一般農民', '試作農民', '推廣農民', '盤商', '種子商'].concat(cs.some(c => (c.type || '農民') === '農民' && !c.kind) ? ['農民'] : []);
+    const optVals = { staff: staffNames.map(v => (Array.isArray(v) ? v[0] : v)), area: uniq(cs.map(c => c.area)), type: typeOpts };
+    Object.keys(optVals).forEach(k => { if (f[k] && optVals[k].indexOf(f[k]) < 0) f[k] = ''; });
     const tools = `<div class="custtools"><input type="search" id="custQ" placeholder="搜尋全部客戶：名字、電話、編號、作物" value="${esc(f.q)}" aria-label="搜尋客戶">
       <div class="filters">${sel('show', '顯示', [['attn', '要注意的'], ['all', '全部客戶']])}${sel('staff', '業務', staffNames, '全部業務')}${sel('area', '地區', uniq(cs.map(c => c.area)), '全部地區')}`
         + `${sel('type', '類型', ['一般農民', '試作農民', '推廣農民', '盤商', '種子商'].concat(cs.some(c => (c.type || '農民') === '農民' && !c.kind) ? ['農民'] : []), '全部類型') /* 0.5.11 低B：可以只看一般／試作／推廣農民；還有沒分類的舊資料才多一個「農民」 */}`
@@ -1682,7 +1696,7 @@
           : kv('作物', cropText(c.crop)) + kv('品種／မျိုး', c.variety) + kv('代碼／ကုဒ်', c.varCode) + kv('目前種植面積／လက်ရှိ စိုက်ဧက', c.areaNow === '' || c.areaNow == null ? '' : c.areaNow + ' ' + (state.data.areaUnit || '英畝'))
             + kv('可種植面積／စိုက်နိုင်သော ဧက', c.areaMax === '' || c.areaMax == null ? '' : c.areaMax + ' ' + (state.data.areaUnit || '英畝')) /* 主管BUG#11 */ + `<span>種植日期／စိုက်သည့်ရက်：${esc(c.plantDate || '—')} ${fixBoxHtml('plantDate:' + c.id, '改', `<input type="date" data-fixin value="${esc(c.plantDate || '')}`
             + `" aria-label="種植日期">`)}</span>` /* 第27任：主管改種植日期 */
-            + (String(c.crop || '').trim() ? `<span>生長天數：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' 天' : '未設'}<span class="my">ကြီးထွားရက်：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' ရက်' : 'မသတ်မှတ်ရသေး'}</span> ${fixBoxHtml('cropDays:' + String(c.crop).trim(), '改（' + cropText(c.crop) + '全部一起改）', `<input type="number" min="1" max="3650" step="1" data-fixin value="${cropDaysOf(c.crop) || ''}`
+            + (String(c.crop || '').trim() && cropInMenu(c.crop) ? `<span>生長天數：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' 天' : '未設'}<span class="my">ကြီးထွားရက်：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' ရက်' : 'မသတ်မှတ်ရသေး'}</span> ${fixBoxHtml('cropDays:' + String(c.crop).trim(), '改（' + cropText(c.crop) + '全部一起改）', `<input type="number" min="1" max="3650" step="1" data-fixin value="${cropDaysOf(c.crop) || ''}`
               + `" aria-label="生長天數" style="width:6em">`)}</span>` : '') /* 第27任：主管改作物生長天數 */
             + kv('其他／အခြား', c.fertilizer)
             + `<span>試作／နှိုင်းယှဉ်：${esc(c.trial || '—')}${c.start ? '（' + md(c.start) + ' 開始／စတင်）' : ''}</span>`}<span>負責／တာဝန်ခံ：${staffTag(c.staff, '—')}</span>
@@ -1701,13 +1715,13 @@
         <div class="sub">${v.lat != null && v.lng != null ? `📍 <a href="${esc(v.nav)}" target="_blank" rel="noopener">${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}（導航／လမ်းညွှန်）</a>` : '📍 <span style="color:var(--chili)">無定位／တည်နေရာ မရှိ</span>'}`
           + `
         　📷 ${v.check ? esc(v.check) : '現場拍攝／ကွင်းထဲတွင် ရိုက်ထားသည်'}</div>
-        <div class="box">${cmpSidesOf(v) ? cmpHistHtml(v) : histPhotosHtml(v)}
+        <div class="box${cmpSidesOf(v) ? ' cmpbox' : '' /* 抓BUG第28輪 主管B1：對照拜訪單欄（電腦寬原本兩欄被擠進左邊 200 寬） */}">${cmpSidesOf(v) ? cmpHistHtml(v) : histPhotosHtml(v)}
         <dl class="kv"><dt>${dealer ? '行情' : '作物'}</dt><dd>${esc(v.crop || '—')}${myLine(v, 'crop')}</dd><dt>反應</dt><dd>${esc(v.feedback || '—')}${myLine(v, 'feedback')}`
           + `</dd><dt>問題</dt><dd>${esc(v.issue || '—')}${myLine(v, 'issue')}</dd><dt>下一步</dt><dd>${esc(v.next || '—')}${myLine(v, 'next')}</dd>
         <dt>摘要</dt><dd>${esc(v.summary || noSummaryText(v))}${errDetail(v)}${myLine(v, 'summary')}</dd>
         ${v.noMeet ? `<dt>沒拜訪<span class="my">မသွားဖြစ်ပါ</span></dt><dd><span class="pill p-yel">沒拜訪<span class="my">မသွားဖြစ်ပါ</span></span> ${esc(v.noMeet)}</dd>` : ''}`
           + `${v.closing ? `<dt>結案</dt><dd>${esc(v.closing)}</dd>` : ''}${v.plantFail ? `<dt>種植失敗<span class="my">စိုက်ပျိုးမှု မအောင်မြင်</span></dt><dd>${esc(v.plantFail)}</dd>` : ''}`
-          + `${v.text ? `<dt>打字</dt><dd class="pre" data-nomyfix>${cmpSidesOf(v) ? '（對照農民：內容分在上面兩欄）（နှိုင်းယှဉ် လယ်သမား - အကြောင်းအရာများကို အပေါ်ကော်လံနှစ်ခုတွင် ခွဲထားပါသည်）' /* 第28任 2026-11-22 不重複印；改內容照舊在下面 */ : esc(v.text)}${v.id ? fixBoxHtml('text:' + v.id, '改內容', `<textarea data-fixin maxlength="3000" rows="4" aria-label="打字內容">${esc(v.text)}</textarea>`) : '' /* 第27任：主管改業務打錯的字 */}</dd>` : ''}`
+          + `${v.text ? `<dt>打字</dt><dd class="pre">${cmpSidesOf(v) ? '（對照農民：內容分在上面兩欄）（နှိုင်းယှဉ် လယ်သမား - အကြောင်းအရာများကို အပေါ်ကော်လံနှစ်ခုတွင် ခွဲထားပါသည်）' /* 第28任 2026-11-22 不重複印；改內容照舊在下面 */ : `<span data-nomyfix>${esc(v.text)}</span>` /* 抓BUG第28輪 主管B3：不換字只包業務打的字 */}${v.id ? fixBoxHtml('text:' + v.id, '改內容', `<textarea data-fixin data-nomyfix maxlength="3000" rows="4" aria-label="打字內容">${esc(v.text)}</textarea>`) : '' /* 第27任：主管改業務打錯的字 */}</dd>` : ''}`
           + `${v.id && v.audio ? `<dt>逐字稿</dt><dd>${transcriptFixHtml(v)}</dd>` : '' /* 第28任：主管改緬甸錯字 */}`
           + `${v.prices ? `<dt>價格</dt><dd class="pre">${esc(v.prices)}</dd>` : ''}</dl></div>${soundBtns(v)}</div>`).join('') + histStatusHtml(c, list.length > 0)}</div>`;
   }
@@ -2227,7 +2241,7 @@
     const known = new Set(state.myList.items.map(x => x.my));
     const orphans = Object.keys(fixes).filter(k => !known.has(k)).map(k => ({ my: k, zh: ['（程式裡已經找不到這句，可以按還原）'], where: [] }));
     const hit = orphans.concat(state.myList.items).filter(x => (!f.fixed || x.my in fixes)
-      && (!q || x.my.toLowerCase().includes(q) || x.zh.some(z => z.toLowerCase().includes(q))));
+      && (!q || x.my.toLowerCase().includes(q) || x.zh.some(z => z.toLowerCase().includes(q)) || String(fixes[x.my] || '').toLowerCase().includes(q))); // 抓BUG第28輪 主管B5：畫面上看到的是改好的字，也要搜得到
     return { hit, fixes };
   }
   function renderMyFixRows() {

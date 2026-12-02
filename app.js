@@ -689,12 +689,19 @@
   function renderPlantHistory(force) {
     const sel = $('plFarmer'), cid = sel ? sel.value : '';
     const el = $('plHistory') || $n('plHistory'); // 舊頁面沒有這一塊：給不顯示的假元件
-    if (!cid) { el.hidden = true; el.innerHTML = ''; el._tok = null; el._doneCid = null; return; }
+    if (!cid) { el.hidden = true; el.innerHTML = ''; el._tok = null; el._doneCid = null; el._failCid = null; return; }
     if (state.homeTab !== 'plant') { el.hidden = true; el._tok = null; return; } // 0.4.80 低5：離開分頁只藏起來（還在讀的取消，讀完的留著）
     if (!force && el._doneCid === cid && el.innerHTML) { el.hidden = false; return; } // 同一位已經讀完：直接顯示，不重新下載
     el._doneCid = null;
-    const p = renderHistory(cid, el, { list: plantPool(), current: () => !!sel && sel.value === cid && state.homeTab === 'plant', showTrials: true, oldFirst: true, closeFirst: true, timeline: true }); // 0.4.77 最上面放結案
-    if (p && p.then) p.then(() => { if (sel.value === cid && state.homeTab === 'plant' && !el.hidden && el.innerHTML && el._tok) el._doneCid = cid; });
+    const p = renderHistory(cid, el, { list: plantPool(), current: () => !!sel && sel.value === cid && state.homeTab === 'plant', showTrials: true, oldFirst: true, closeFirst: true, timeline: true, retry: () => renderPlantHistory(true) }); // 0.4.77 最上面放結案
+    if (p && p.then) p.then(ok => {
+      // 抓BUG第28輪 手機1：讀失敗（沒網路、網路慢逾時）原本也被記成「這位讀完了」，切走再切回、同步成功都不重讀。
+      //   renderHistory 現在回 true＝讀到、false＝失敗、沒回＝中途換人（不動）；失敗記下 _failCid，同步成功時 syncAfter 看到就重讀
+      if (ok === false) { el._failCid = cid; return; }
+      if (!ok) return;
+      el._failCid = null;
+      if (sel.value === cid && state.homeTab === 'plant' && !el.hidden && el.innerHTML && el._tok) el._doneCid = cid;
+    });
   }
   /** 產生 Word 檔失敗時給業務看的話（沒網路、逾時、舊後台、後台說的原因） */
   const farmerReportErr = r => (r && r.offline ? '產生 Word 檔要有網路，請連上網路再按一次／Word ဖိုင် ထုတ်ရန် အင်တာနက် လိုသည်၊ အင်တာနက် ချိတ်ပြီး ထပ်နှိပ်ပါ'
@@ -1330,11 +1337,17 @@
     if (!current()) { el.hidden = true; el.innerHTML = ''; el._tok = null; return; }
     if (!r || !r.ok) {
       el.innerHTML = `${o.timelineOnly ? '<h3>生長過程／ကြီးထွားမှု အဆင့်ဆင့်</h3>' : '<h3>過往紀錄／ယခင် မှတ်တမ်း</h3>'}<p class="sub">${esc(r && r.offline ? '要有網路才看得到過往紀錄、照片、錄音／ယခင် မှတ်တမ်း၊ ဓာတ်ပုံ၊ အသံ ကြည့်ရန် အင်တာနက် လိုသည်' : (r && r.message) || '讀取失敗，請再試一次／ထပ်ကြိုးစားပါ')}</p>`;
-      return;
+      // 抓BUG第28輪 手機1：叫業務「再按一次」要真的有東西可按（目前只有種植資料頁給 retry）
+      if (o.retry) {
+        el.innerHTML += '<button type="button" class="btn2 small" data-histretry>再讀一次</button>';
+        el.querySelectorAll('[data-histretry]').forEach(b => b.addEventListener('click', () => o.retry()));
+      }
+      return false;
     }
     el.innerHTML = histHtml(r, o.timeline ? Object.assign({}, o, { plantDate: f.plantDate }) : o); // 0.4.78 時間軸推算用種植日期
     el.querySelectorAll('[data-hph]').forEach(b => b.addEventListener('click', () => swapButtonForFile(b, cid, 'photo', o.scope)));
     el.querySelectorAll('[data-hau]').forEach(b => b.addEventListener('click', () => swapButtonForFile(b, cid, 'audio', o.scope)));
+    return true; // 抓BUG第28輪 手機1：讀到了（renderPlantHistory 靠這個分辨讀到／失敗）
   }
   /**
    * 「📷 照片 N」「🔊 錄音」按鈕按下去：向後台下載那個檔，按鈕換成圖片或播放器。
@@ -2242,7 +2255,9 @@
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
     state.allCustomers = all;
     // 第24任 第六批④：搜尋用的資料（名字、代碼、村、鎮、地區）；「＋新增」按鈕跟著選單有沒有新增那一項
-    state.farmerPick = mine.map(f => ({ id: String(f.id), name: String(f.name || ''), sub: [f.id, f.village, f.town, f.area ? regionEn(String(f.area).trim()) : ''].filter(Boolean).join('｜'), key: [f.name, f.id, f.village, f.town, f.area].join(' ').toLowerCase() }));
+    state.farmerPick = mine.map(f => ({ id: String(f.id), name: String(f.name || ''), sub: [f.pending ? '（新，未上傳 အသစ်၊ မတင်ရသေး）' : f.id, f.village, f.town, f.area ? regionEn(String(f.area).trim()) : ''].filter(Boolean).join('｜'),
+      // 抓BUG第28輪 手機B1：畫面寫英文地區（Mandalay），搜尋也要比得到英文；手機B4：剛新增還沒上傳的寫「新，未上傳」，不印 33 字的臨時編號（搜尋照樣比得到編號）
+      key: [f.name, f.id, f.village, f.town, f.area, f.area ? regionEn(String(f.area).trim()) : ''].join(' ').toLowerCase() }));
     if (typeof paintFarmerPick === 'function') paintFarmerPick();
   }
 
@@ -2318,7 +2333,7 @@
       const extra = (closeTyped ? '、結案資料' : '') + (newTyped ? '、新客戶資料' : '');
       const ask = hasPrices ? `換店家會清掉剛剛的照片、錄音、打字、價格、匯報${extra}，確定要換？\nဆိုင် ပြောင်းလျှင် စောစောက ဓာတ်ပုံ၊ အသံ၊ စာ၊ ဈေးနှုန်း၊ အစီရင်ခံများ ပျောက်မည်။ ပြောင်းမှာ သေချာပါသလား။`
         : `換農民會清掉剛剛的照片、錄音、打字、匯報${extra}，確定要換？\nလယ်သမား ပြောင်းလျှင် စောစောက ဓာတ်ပုံ၊ အသံ၊ စာ၊ အစီရင်ခံများ ပျောက်မည်။ ပြောင်းမှာ သေချာပါသလား။`;
-      if (!confirm(ask)) { $('farmer').value = prev; return; }
+      if (!confirm(ask)) { $('farmer').value = prev; if (prev !== '__new') state.farmerPicked = prev; return; } // 抓BUG第28輪 手機B3
       clearVisitInput();
       CLOSE_IDS.forEach(id => { const e = $n(id); if (e.type === 'checkbox') { e.checked = false; e.disabled = false; } else e.value = ''; }); // 中1：確定換人，上一位的結案欄位一起清（0.4.75 勾選框取消勾）
     } else if (prev && val !== prev && state.trialMode) {
@@ -2532,7 +2547,7 @@
     const days = typeof cropDaysOf === 'function' ? cropDaysOf(c.crop, opts) : 0;
     const g = typeof growOf === 'function' && has(c.plantDate) ? growOf(c.plantDate, mmDay(0), days) : null;
     const rows = [
-      ['編號', [c.id, c.kind || ''].filter(Boolean).join('・')],
+      ['編號', [c.pending || /^T_/.test(String(c.id || '')) ? '（新，未上傳 အသစ်၊ မတင်ရသေး）' : c.id, c.kind || ''].filter(Boolean).join('・')], // 抓BUG第28輪 手機B4：還沒上傳的不印臨時編號
       has(c.town) ? ['鎮', String(c.town)] : null,
       has(c.village) ? ['村', String(c.village)] : null,
       has(c.crop) ? ['作物', cropText(String(c.crop))] : null,
@@ -4520,6 +4535,7 @@
 
   function resetForm() {
     state.formGen++;
+    clearFarmerSearch(); // 抓BUG第28輪 手機B2：換畫面、換類別進來不留上次打的字
     state.farmerVal = ''; // 0.4.91 低1：上一次選的客戶也清掉（不然下次先填結案欄位再選農民，會被誤問「換農民」、取消還跳回上一位）
     // 0.4.54 第6任檢查：上一位客戶的進度卡、作物四格會殘留到下一次打卡畫面 → 進畫面就清掉
     const pbx = $('progressBox'); if (pbx) { pbx.hidden = true; pbx.innerHTML = ''; }
@@ -4661,6 +4677,13 @@
     $('syncState').textContent = r && r.error ? r.error : r && r.pullWarn && !r.syncWarn ? r.pullWarn : (r && r.syncWarn) || ''; // R13-01：寫回失敗的提示也顯示（第25任 審查⑫：抓資料失敗的提醒也顯示）
     // 0.4.81（0.4.80 巡檢中1）：上傳、同步完成 → 種植資料的紀錄切回來要重讀（這裡不馬上重讀，省流量）
     if (r && !r.error) { const ph = document.getElementById('plHistory'); if (ph) ph._doneCid = null; }
+    // 抓BUG第28輪 手機1：剛才讀失敗、人還停在種植資料頁 → 同步成功就馬上重讀（讀成功過的照舊等切回來才重讀，省流量）
+    const failedHist = document.getElementById('plHistory');
+    //   提交前審查：抓最新資料失敗（pullWarn，網路爛）不算成功，不然每分鐘重讀一次；人在打卡畫面不在背景讀；
+    //   讀失敗的是別位（已經改選別人）不重讀，免得把現在這位正在讀的作廢重送
+    const plSel = document.getElementById('plFarmer');
+    const synced = r && !r.error && !r.pullWarn;
+    if (synced && state.view === 'home' && state.homeTab === 'plant' && failedHist && failedHist._failCid && plSel && failedHist._failCid === plSel.value) renderPlantHistory(true);
     // R16-05（GPT 中）：前景抓完最新資料後試作記號也要馬上清理（runSync 的清理在抓資料之前），不然主管退回、待確認的試作要再同步一次才看得到
     // R18（Gemini 2）：這一輪後台資料寫回手機失敗 → 不清理（快取、known 還是舊的）
     if (!(r && r.syncWarn)) {
@@ -4760,7 +4783,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261201-231631'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261202-230954'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
@@ -4787,7 +4810,9 @@
     bindCloseAndPlant();
     bindVisitDetails();
     bindAutoSync();
-    await startApp();
+    // 抓BUG第28輪 手機C2：手機資料庫打不開（空間滿、瀏覽器擋網站資料、無痕視窗）時，原本開機中途停住、整頁空白
+    //   第二批提交前審查：已經讀到登入設定（startApp 記 state.bootCfgRead）之後才出的錯（例如首頁某一塊畫不出來）不是資料庫打不開，照原本往外丟、留在首頁
+    try { await startApp(); } catch (e) { if (state.bootCfgRead) throw e; showLogin('手機資料庫打不開（可能是手機空間滿了、瀏覽器擋住網站資料，或用了無痕視窗），請清出空間或改用一般視窗後重新整理'); }
   }
   /** 加到主畫面的說明（iPhone、Android） */
   function showInstallTips() {
@@ -4859,6 +4884,14 @@
           clearInterval(state.swTimer);
           state.swTimer = setInterval(() => { if (tryNow(reg.waiting || nw)) clearInterval(state.swTimer); }, 20000);
         };
+        // 抓BUG第28輪 手機C1：同一支手機開兩個畫面，另一個先把新版啟動，這個畫面收到「背景程式換人」→ 閒下來（沒在填拜訪等）重整一次
+        //   第一次安裝（原本沒有背景程式）也會收到，那時不用重整；自己按的更新 swActivating 已經是 true，不重複
+        const hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || state.swActivating) return;
+          state.swActivating = true;
+          reloadWhenSafe(true);
+        });
         if (reg.waiting) watch(reg.waiting);
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
@@ -4922,6 +4955,13 @@
     });
   }
   /** 第24任 第六批④：選客戶的搜尋結果與「＋新增」按鈕。搜尋只在選單裡有的客戶中找（結案只列可結案的） */
+  /** 清掉打卡畫面搜尋框的字和結果（抓BUG第28輪 手機B2：原本只有點搜尋結果才清，改用下拉選人、換類別進來還留著別人的結果） */
+  function clearFarmerSearch() {
+    const inp = typeof document !== 'undefined' && document.getElementById ? document.getElementById('farmerSearch') : null;
+    if (!inp) return;
+    inp.value = '';
+    paintFarmerPick();
+  }
   function paintFarmerPick() {
     if (typeof document === 'undefined' || !document.getElementById) return;
     const sel = document.getElementById('farmer'), inp = document.getElementById('farmerSearch'), hits = document.getElementById('farmerHits');
@@ -4937,7 +4977,8 @@
   function bindFarmerPick() {
     const sel = document.getElementById('farmer'), inp = document.getElementById('farmerSearch'), hits = document.getElementById('farmerHits');
     if (!sel || !inp || !hits) return;
-    const pick = v => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); inp.value = ''; paintFarmerPick(); };
+    // 抓BUG第28輪 手機B5：點到已經選好的同一位，只清搜尋框，不再送一次「換人」（會無聲清掉試作用量、生長階段、結案失敗紀錄）
+    const pick = v => { if (sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); } inp.value = ''; paintFarmerPick(); };
     inp.addEventListener('input', paintFarmerPick);
     hits.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-fid]'); if (b) pick(b.dataset.fid); });
   }
@@ -5198,6 +5239,7 @@
     if (sel.value === '__new' && !confirmNewFarmerKind(state.cat)) sel.value = state.farmerPicked || '';
     state.farmerPicked = sel.value === '__new' ? state.farmerPicked : sel.value;
     onFarmerChange();
+    clearFarmerSearch(); // 抓BUG第28輪 手機B2
   }
   async function openNewFarmer(cat) {
     if (!confirmNewFarmerKind(cat)) return; // 按取消：留在首頁，什麼都不開
@@ -5335,6 +5377,7 @@
   async function startApp() {
     if (typeof tagOwner === 'function') await tagOwner(); // R24-1（抽函式跑的舊測試沒有它）：開網頁時先替 0.5.16 留下的版本紀錄補記帳號
     const cfg = await getConfig();
+    state.bootCfgRead = true; // 抓BUG第28輪：讀得到手機資料庫了，之後出錯不是「資料庫打不開」（init 看這個）
     if (cfg && cfg.deviceKey) {
       // 0525R2（第22任，GPT 0525R1-1 高）：登入時清別人的快取失敗（登入設定已經是新的人、快取還是上一位的）→ 重開網頁不能直接進首頁。
       //   開網頁先再清一次「看得出是別人的」快取；還是清不掉就停在登入頁說手機存資料失敗
