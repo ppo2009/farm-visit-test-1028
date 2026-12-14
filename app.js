@@ -172,6 +172,7 @@
     state.homeMonth = ''; state.homeTop = null; // 0520R4 I3（第19任）：換人登入不要停在上一位點的月份（下一位的首頁照第一次畫的規則）
     // 0.5.23 J4（第21任）：上一位沒送出的建議不留給下一位。原本只在按登出時清，登入失效等其他 4 條回登入頁的路沒清 → 換人登入後用下一位的帳號送出
     if (typeof state.resetFeedback === 'function') state.resetFeedback();
+    resetPlantPage(); // 第29任：種植資料上一位看的電話、價格當場清掉，不等下一位登入後才清
     show('setup');
     $('setupMsg').textContent = msg || '只要登入一次，之後沒網路也能打卡。帳號和密碼請向主管索取（密碼不能自己改）。／တစ်ကြိမ် ဝင်ပြီးလျှင် အင်တာနက်မရှိလည်း မှတ်တမ်းတင်နိုင်သည်။ အကောင့်နှင့် စကားဝှက်ကို မန်နေဂျာထံ တောင်းပါ (စကားဝှက် ကိုယ်တိုင် မပြောင်းနိုင်ပါ)။';
     $('setupMsg').className = msg ? 'sub err' : 'sub';
@@ -479,6 +480,7 @@
     try { localStorage.setItem('farm-home-tab', tab); } catch (e) { /* 存不了 */ }
     renderPlantHistory(); // 0.4.77 種植資料的完整紀錄：只有在這一頁才讀、離開就收起（換掉讀取記號，晚到的結果不會再打開）
     if (tab === 'close') renderCloseSearch(); // 第29任：結案分頁「查過往紀錄」用最新的已結案名單
+    if (tab === 'plant') loadEndedOthers().then(fillPlantFarmers).catch(e => noteErr('讀其他業務的已結案名單', e));
   }
   /**
    * 按到會列「已結案農民」的分頁（歷史成就、結案、種植資料）就抓一次最新名單。
@@ -563,7 +565,33 @@
     ['csNoteGm', 'plScopeGm'].forEach(id => { $n(id).hidden = !isGM; });
   }
   /** 總經理的已結案名單是全部業務的（後台 endedMine_，董事長 2026-12-14）→ 每位後面寫是哪個業務負責；業務自己的名單照舊不寫 */
-  const endedOwner = f => (viewer.isGM && f.staff ? `負責業務 ${f.staff}` : '');
+  const endedOwner = f => (f.shared ? `負責業務 ${f.staff || '沒有人'}` : viewer.isGM && f.staff ? `負責業務 ${f.staff}` : '');
+  /**
+   * 同一支手機換人登入：種植資料上一位選的農民、卡片、紀錄全部清掉。
+   * 例：小陳看完自己的農民登出，小林登入；這位也在小林的「其他業務的」名單，不清的話小林會看到電話和價格（第29任 2026-12-14）
+   */
+  function clearPlantIfNewUser(cfg) {
+    const account = String(cfg.account || ''), isNew = viewer.account !== undefined && viewer.account !== account;
+    viewer.account = account;
+    if (isNew) resetPlantPage();
+  }
+  function resetPlantPage() {
+    if (!state.plantSeen) return; // 這次開 App 沒選過任何農民，沒東西要清
+    state.plantSeen = false;
+    state.endedOthers = [];
+    $n('plFarmer').value = '';
+    $n('plCard').innerHTML = '';
+    ['plCard', 'plBtns', 'plShared'].forEach(id => { $n(id).hidden = true; });
+    renderPlantHistory();
+  }
+  /**
+   * 別的業務已確認結案的農民，只放種植資料（董事長 2026-12-14「開放給業務看」「改種植資料」，第29任）；歷史成就、查過往紀錄照舊只有自己的。
+   * 所以打開種植資料才讀，其他畫面不多讀一次。剛改派給自己的，以自己的名單為準，不會兩組都出現
+   */
+  async function loadEndedOthers() {
+    const own = (state.endedMine || []).concat(state.closeList || []);
+    state.endedOthers = ((await Store.getMeta('endedOthers')) || []).filter(f => !own.some(x => x.id === f.id));
+  }
   /** 下拉選項沒變就不重畫：同步完會重畫名單，業務正在選的時候選單會被關掉 */
   function setOptions(sel, html) {
     if (sel._optHtml === html) return;
@@ -675,6 +703,7 @@
     if (!sel) return; // 舊頁面沒有這個選單
     const server = (await Store.getMeta('farmers')) || [], local = ((await myLocal('localCustomers')) || []).filter(l => !server.some(f => f.tempId && f.tempId === l.id)); // R13-02：後台已有同一位（tempId）就不重複列
     const cfg = (await getConfig()) || {}, me = String(cfg.name || '');
+    clearPlantIfNewUser(cfg);
     showScopeNotes(cfg); // 放這裡：每次重畫名單都會跑，別的畫面換人登入，這一頁同步完也跟著換
     // state.closeList 照舊只放農民（種植資料分頁用）；state.mineAll 是全部自己負責的
     const allMine = server.concat(local.filter(l => !server.some(f => f.id === l.id)))
@@ -682,6 +711,7 @@
     state.mineAll = allMine;
     state.closeList = allMine.filter(f => (f.type || '農民') === '農民');
     state.endedMine = ((await Store.getMeta('endedMine')) || []).filter(f => (f.type || '農民') === '農民' && !state.closeList.some(x => x.id === f.id)); // 0.4.80 中3
+    if (state.homeTab === 'plant') await loadEndedOthers();
     renderEndedFarmers(state.endedMine); // 第28任：歷史成就列出已結案的農民
     if (state.homeTab === 'close') renderCloseSearch(); // 第29任：結案分頁開著才跟著名單更新（換到結案分頁時 setHomeTab 會畫）
     const today = mmDay(0); // 業務BUG#4：緬甸的今天（0.4.75 種植進度也用這個日期算）
@@ -736,17 +766,26 @@
   /* ───── 0.4.59 首頁「種植資料」分頁：選自己負責的農民，改種植資料直接存（不算拜訪） ───── */
   /** 0.4.80 中3：種植資料選單的人＝自己負責、已結案的（ended 標記）
       0.4.82 董事長「要先結案、等主管審核過才會產出種植資料」（選「名單只列審核過的；修改搬走」）：只列 endedMine（主管審核過才會變已結束；沒開審核直接結案的也算），還在種的不列 */
-  const plantPool = () => (state.endedMine || []).map(f => Object.assign({}, f, { ended: true }));
+  const plantPool = () => (state.endedMine || []).concat(state.endedOthers || []).map(f => Object.assign({}, f, { ended: true }));
   function fillPlantFarmers() {
     const sel = document.getElementById('plFarmer');
     if (!sel) return; // 舊頁面沒有這個分頁
-    const ended = state.endedMine || [];
+    const mine = state.endedMine || [], others = state.endedOthers || [], ended = mine.concat(others);
     const keep = sel.value;
-    const opt = f => `<option value="${esc(f.id)}">${esc(f.name)}${f.area ? '｜' + esc(String(f.area).trim() /* 0.4.89 地區完整顯示（業務－地區），不切字 */) : ''}</option>`;
-    setOptions(sel, (ended.length ? '<option value="">— 請選擇 ရွေးပါ —</option>' : '<option value="">還沒有審核通過的結案農民／အတည်ပြုပြီး ပိတ်သိမ်းထားသော လယ်သမား မရှိသေး</option>') + ended.map(opt).join('')); // 全部都是已結案：不再分組
+    const opt = f => `<option value="${esc(f.id)}">${esc(f.name)}${f.shared ? '｜' + esc(endedOwner(f)) : '' /* 放地區前面：窄螢幕選好之後，後半截會被切掉 */}${f.area ? '｜' + esc(String(f.area).trim() /* 0.4.89 地區完整顯示（業務－地區），不切字 */) : ''}</option>`;
+    // 有別的業務的才分兩組，自己的在上面；沒有就跟以前一樣不分組
+    const group = (title, list) => (list.length ? `<optgroup label="${title}">${list.map(opt).join('')}</optgroup>` : '');
+    const options = others.length ? group('我負責的', mine) + group('其他業務的（只能看）', others) : mine.map(opt).join('');
+    setOptions(sel, (ended.length ? '<option value="">— 請選擇 ရွေးပါ —</option>' : '<option value="">還沒有審核通過的結案農民／အတည်ပြုပြီး ပိတ်သိမ်းထားသော လယ်သမား မရှိသေး</option>') + options);
     sel.disabled = !ended.length;
     sel.value = keep && ended.some(f => f.id === keep) ? keep : '';
-    if (!sel.value) { $n('plCard').hidden = true; $n('plBtns').hidden = true; renderPlantHistory(); }
+    if (!sel.value) { $n('plCard').hidden = true; $n('plBtns').hidden = true; if (state.plantSeen) $n('plShared').hidden = true; renderPlantHistory(); return; }
+    // 正在看的這位剛被改派（別人的變自己的，或反過來）：兩種版本看得到的不一樣，整份重畫
+    const shownAsShared = !$n('plShared').hidden, isShared = others.some(f => f.id === sel.value);
+    if (!$n('plCard').hidden && shownAsShared !== isShared) {
+      $n('plHistory')._doneCid = null;
+      onPlantFarmer().catch(e => noteErr('種植資料換版本', e));
+    }
   }
   /**
    * 種植天數：從種植日期算到最後一次拜訪（已結案的農民，最後一次拜訪通常就是結案那次）。
@@ -766,8 +805,9 @@
     const u = o.areaUnit || '英畝', blank = '<span class="sub">未填 မဖြည့်ရသေး</span>';
     const val = x => (x === '' || x == null ? blank : esc(String(x)));
     // 董事長 2026-11-25（客戶：已結案農民點進去要看到日期、天數、照片、電話、面積等詳細資料）：前面加電話、地區、鎮村，種植日期後面加種了幾天
-    const owner = viewer.isGM ? [['負責業務', f.staff]] : []; // 總經理看的是全部業務的農民（第29任 2026-12-14）
-    const rows = [...owner, ['電話 ဖုန်း', f.phone], ['地區 ဒေသ', f.area ? String(f.area).trim() : ''], ['鎮・村 မြို့နယ်・ရွာ', [f.town, f.village].filter(Boolean).join('・')],
+    const owner = viewer.isGM || f.shared ? [['負責業務', f.staff]] : []; // 總經理看的是全部業務的農民（第29任 2026-12-14）
+    const phone = f.shared ? [] : [['電話 ဖုန်း', f.phone]]; // 別的業務的農民後台不給電話，整行不列，不然會寫「未填」
+    const rows = [...owner, ...phone, ['地區 ဒေသ', f.area ? String(f.area).trim() : ''], ['鎮・村 မြို့နယ်・ရွာ', [f.town, f.village].filter(Boolean).join('・')],
       ['種子公司 မျိုးစေ့ ကုမ္ပဏီ', co], ['作物 သီးနှံ', f.crop ? cropText(f.crop) : ''], ['代碼 ကုဒ်', f.varCode], ['種植日期 စိုက်သည့်ရက်', f.plantDate],
       ['種植天數 စိုက်ပျိုးရက်ပေါင်း', plantDaysText(f)],
       ['目前種植面積 လက်ရှိ စိုက်ဧက', f.areaNow === '' || f.areaNow == null ? '' : `${f.areaNow} ${u}`], ['可種植面積 စိုက်နိုင်သော ဧက', f.areaMax === '' || f.areaMax == null ? '' : `${f.areaMax}`
@@ -786,7 +826,8 @@
     if (state.homeTab !== 'plant') { el.hidden = true; el._tok = null; return; } // 0.4.80 低5：離開分頁只藏起來（還在讀的取消，讀完的留著）
     if (!force && el._doneCid === cid && el.innerHTML) { el.hidden = false; return; } // 同一位已經讀完：直接顯示，不重新下載
     el._doneCid = null;
-    const p = renderHistory(cid, el, { list: plantPool(), current: () => !!sel && sel.value === cid && state.homeTab === 'plant', showTrials: true, oldFirst: true, closeFirst: true, timeline: true, retry: () => renderPlantHistory(true) }); // 0.4.77 最上面放結案
+    const picked = plantPool().find(f => f.id === cid), shared = !!(picked && picked.shared);
+    const p = renderHistory(cid, el, { scope: shared ? 'ended' : '', list: plantPool(), current: () => !!sel && sel.value === cid && state.homeTab === 'plant', showTrials: true, oldFirst: true, closeFirst: true, timeline: true, retry: () => renderPlantHistory(true) }); // 0.4.77 最上面放結案
     if (p && p.then) p.then(ok => {
       // 抓BUG第28輪 手機1：讀失敗（沒網路、網路慢逾時）原本也被記成「這位讀完了」，切走再切回、同步成功都不重讀。
       //   renderHistory 現在回 true＝讀到、false＝失敗、沒回＝中途換人（不動）；失敗記下 _failCid，同步成功時 syncAfter 看到就重讀
@@ -877,12 +918,15 @@
   }
   /** 選了農民（0.4.82 起只有審核過的已結案農民）：顯示目前種植資料（唯讀）＋完整紀錄＋產生 Word；不能修改 */
   async function onPlantFarmer() {
+    state.plantSeen = true; // 一選就記，不等資料讀完：讀的途中登出也要清（第29任，Neon 第2輪 7）
+    // 要等的先等完，再看「現在」選的是誰：等的途中可能登出、改選別人、被改派，不能把舊的那位（有電話）畫回來（第29任，Neon 第1輪 7）
+    const o0 = (await Store.getMeta('options')) || {};
     const cid = $n('plFarmer').value, f = plantPool().find(x => x.id === cid);
     $n('plWordHint').textContent = '';
+    $n('plShared').hidden = !(f && f.shared);
     if (!f) { $n('plCard').hidden = true; $n('plBtns').hidden = true; renderPlantHistory(); return; }
-    const o0 = (await Store.getMeta('options')) || {};
     $n('plCard').innerHTML = plantCardHtml(f, o0);
-    $n('plCard').hidden = false; $n('plBtns').hidden = false;
+    $n('plCard').hidden = false; $n('plBtns').hidden = !!f.shared; // 別的業務的農民不能產生 Word
     $n('plEditBtn').hidden = true; // 0.4.82 修改搬到月分工作進度
     renderPlantHistory(); // 0.4.77 卡片下面列這位農民從頭到尾的紀錄
   }
@@ -1426,7 +1470,8 @@
     let r;
     try { r = await gasCall(Object.assign({ action: 'myHistory', cid }, o.scope ? { scope: o.scope } : {})); } catch (e) { r = { ok: false, message: '網路不穩，請再試一次／ထပ်ကြိုးစားပါ' }; }
     // 總經理的種植資料列全部業務已結案的農民，被擋下＝他已經不是已結案（改回往來中、被刪除），不是「不是你負責的」（第29任 2026-12-14）
-    if (r && !r.ok && r.code === 'NOT_ALLOWED' && viewer.isGM && !o.scope) r = { ok: false, message: '這位農民已經不在已結案名單（可能改回往來中或被刪除），請再按一次「種植資料」更新名單' };
+    // 別的業務的已結案農民也一樣（第29任 2026-12-14）
+    if (r && !r.ok && r.code === 'NOT_ALLOWED' && (o.scope === 'ended' || (viewer.isGM && !o.scope))) r = { ok: false, message: '這位農民已經不在已結案名單（可能改回往來中或被刪除），請再按一次「種植資料」更新名單' };
     if (r && !r.ok && r.code === 'NOT_ALLOWED') r = { ok: false, message: '只能看自己負責的客戶／ကိုယ်တာဝန်ယူထားသော ဖောက်သည်သာ' }; // 0.4.75 舊後台不認得 scope：照實說，不當掉
     if (el._tok !== tok) return; // 讀的途中換了客戶，新的那次接手
     if (!current()) { el.hidden = true; el.innerHTML = ''; el._tok = null; return; }
@@ -4885,7 +4930,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261214-185301'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261214-214115'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');

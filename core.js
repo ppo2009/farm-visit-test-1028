@@ -169,7 +169,7 @@
           if (owner && owner === String(account || '')) { resolve(false); return; }
           if (o.onlyKnown && !owner) { resolve(false); return; }
           try {
-            ['farmers', 'endedMine', 'home', 'trials', 'tasks', 'known', 'srvDataAt'].forEach(k => { const d = s.delete(k); d.onerror = () => reject(d.error); });
+            ['farmers', 'endedMine', 'endedOthers', 'home', 'trials', 'tasks', 'known', 'srvDataAt'].forEach(k => { const d = s.delete(k); d.onerror = () => reject(d.error); });
             const wr = s.put(newCacheRev(), 'cacheRev'); wr.onerror = () => reject(wr.error);
           } catch (e) { reject(e); return; }
           resolve(true);
@@ -417,6 +417,8 @@
     //   換了帳號不寫、比上次舊的回應不寫、任何一項寫入失敗整份作廢）。known 跟 farmers／trials 一定是同一份，清理暫存才靠得住
     if (data && Array.isArray(data.farmers)) entries.farmers = data.farmers;
     if (data && Array.isArray(data.endedMine)) entries.endedMine = data.endedMine; // 0.4.80 中3：自己負責、已結案的農民（只給種植資料分頁用；舊後台沒有就不動）
+    // 別的業務已確認結案的農民（種植資料另外一組，只能看；第29任 2026-12-14）。後台一位都沒有、或退回舊版時不帶這一欄 → 存成空的，不留上一份
+    if (data && Array.isArray(data.endedMine)) entries.endedOthers = Array.isArray(data.endedOthers) ? data.endedOthers : [];
     if (data && data.options) entries.options = data.options;
     if (data && data.home) entries.home = Object.assign({ syncedAt: Date.now() }, data.home);
     if (data && Array.isArray(data.trials)) entries.trials = data.trials;

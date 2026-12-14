@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261214-185301">
+<meta name="app-build" content="build-20261214-214115">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -681,7 +681,8 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <select id="plFarmer"><option value="">— 請選擇 ရွေးပါ —</option></select>
       <!-- 第29任 2026-12-14 客戶「結案的農民種植資料沒出現」：寫清楚這裡列誰、名單有沒有更新成功 -->
       <p class="sub" id="plListHint" aria-live="polite"></p>
-      <p class="sub" id="plScope" data-tr="待譯">只列你自己負責、主管已經確認結案的農民；別的業務負責的不會出現。</p>
+      <p class="sub" id="plScope" data-tr="待譯">主管已經確認結案的農民都在這裡：你自己負責的在上面，其他業務的在下面（只能看，最多列最近 200 位）。</p>
+      <p class="tip" id="plShared" data-tr="待譯" hidden><b>這位是其他業務負責的，只能看。</b>電話、地址、價格、收購客戶和錄音不顯示；字裡的「＊＊＊」就是遮掉的地方。</p>
       <p class="sub" id="plScopeGm" data-tr="待譯" hidden>全部業務已經確認結案的農民都在這裡。</p></div>
     <!-- 0.4.61 董事長：選擇農民後下面的資料應該自動載入，不是要填寫的 → 先顯示目前資料（唯讀），按「修改」才變表單 -->
     <div class="progress" id="plCard" hidden aria-live="polite"></div>
