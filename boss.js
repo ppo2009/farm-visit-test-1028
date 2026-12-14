@@ -565,12 +565,20 @@
     // 抓BUG 後台組：存的途中切到別的分頁 → 原本整頁 render() 會洗掉正在打的匯報、任務文字；履歷還在畫面上才重畫履歷，不在就只改資料（回來時照新值畫）
     if ($('custDetail')) refreshCustDetail(id); // 抓BUG第5輪 主管組3：剛存的那格顯示新值、其他打開的格子保留
   }
-  /** 點客戶名字：到客戶頁看他的履歷；窄螢幕時履歷在清單下面，自動捲過去 */
+  /**
+   * 點客戶名字：到客戶頁看他的履歷。窄螢幕時履歷在清單下面，自動捲過去。
+   * 寬螢幕履歷在右上角，平常不捲（一位一位往下點時畫面不會一直跳）；點最下面「已結案的農民」那組，或右邊已經捲過頭、整片空白時才捲（第29任 2026-12-14）
+   */
   function bindGo(root) {
     root.querySelectorAll('[data-go]:not([data-bound])').forEach(el => (el.dataset.bound = '1', el).addEventListener('click', () => {
       state.trial = el.dataset.go; state.tab = 'trial'; render();
       const d = $('custDetail');
-      if (d && d.scrollIntoView && window.matchMedia && window.matchMedia('(max-width:820px)').matches) d.scrollIntoView({ block: 'start' });
+      if (!d || !d.scrollIntoView) return;
+      const narrow = window.matchMedia && window.matchMedia('(max-width:820px)').matches;
+      const place = d.getBoundingClientRect ? d.getBoundingClientRect() : { top: 0, bottom: Infinity };
+      const blank = place.bottom < window.innerHeight / 3;
+      const fromEnded = !!el.closest('[data-grp="__ended"]') && place.top < 0;
+      if (narrow || blank || fromEnded) d.scrollIntoView({ block: 'start' });
     }));
   }
 
@@ -1394,6 +1402,8 @@
 
   /* ───── 客戶頁：搜尋＋篩選＋按業務分組，預設只列要注意的（2026-11-12 規劃 B） ───── */
   const isActive = c => c.status !== '已結束' && c.status !== '暫停';
+  /** 結案（主管確認過）的農民；盤商、種子商結案後照樣往來，不算 */
+  const isEndedFarmer = c => (c.status === '已結束' || c.status === '已結案') && (c.type || '農民') === '農民';
   /** 這位客戶為什麼要注意：逾期／今天該回訪／試作進行中／7 天內拜訪過；都不是就回 null */
   /** 0.4.94（第11任第五輪 5）：這位客戶在拜訪清單裡最新的一天（後台翻譯完才更新「最後拜訪日」，今天剛上傳的還沒算進去） */
   let nvCache = { src: null, map: {} };
@@ -1438,6 +1448,7 @@
      老闆 2026-11-20 晚「客戶只要有種植天數一律改為橘色」：帶了種植天數的標籤改用橘色（p-yel，跟試作／推廣進行中那顆同色）；
      紅色（逾期、該量測）照舊紅色、不加天數 */
   function listPillOf(c) {
+    if (isEndedFarmer(c)) return { cls: 'p-end', text: '已結案' + (lastDayOf(c) ? `・${md(lastDayOf(c))} 拜訪` : '') };
     const attn = attnOf(c);
     const dealer = c.type === '盤商' || c.type === '種子商';
     if (isUnsignedDealer(c)) return unsignedPill(attn);
@@ -1497,9 +1508,17 @@
     // 0.4.85 中4（第11任 0.4.84 清單）：搜尋框寫「搜尋全部客戶」→ 有搜尋字時真的搜全部，不受業務、地區、類型篩選限制；
     // 篩選本身沒動，清空搜尋就回到原本的篩選
     if (q) return state.data.customers.filter(c => [c.name, c.phone, c.id, c.crop, c.crop ? cropText(String(c.crop)) : '', c.area, c.area ? regionBi(String(c.area)) : ''].some(x => asciiDigits(String(x == null ? '' : x).toLowerCase()).includes(q))); // 第二批提交前審查：比的欄位也轉 0-9（名字裡有緬文數字照樣搜得到） // 0.5.18 C3：畫面上作物寫「英文／緬文」，用看到的字也要搜得到
-    return state.data.customers.filter(c => (!f.staff || (c.staff || NO_STAFF) === f.staff) && (!f.area || c.area === f.area) && (!f.type || (c.kind || c.type || '農民') === f.type) /* 0.5.11 低B：篩選照一般／試作／推廣農民 */
-      && (f.show !== 'attn' || listAttnOf(c)));
+    return state.data.customers.filter(c => custInPick(c) && (f.show !== 'attn' || listAttnOf(c)) && (f.show !== 'ended' || isEndedFarmer(c)));
   }
+  /** 符合業務、地區、類型三個下拉（0.5.11 低B：類型照一般／試作／推廣農民） */
+  function custInPick(c) {
+    const f = state.cf;
+    return (!f.staff || (c.staff || NO_STAFF) === f.staff) && (!f.area || c.area === f.area) && (!f.type || (c.kind || c.type || '農民') === f.type);
+  }
+  /** 「要注意的」又沒在搜尋：清單最下面多列一組全部已結案的農民 */
+  const showsEndedGroup = () => state.cf.show === 'attn' && !state.cf.q.trim();
+  /** 清單上看得到的所有人（含最下面已結案那組） */
+  const custListed = () => (showsEndedGroup() ? custFiltered().concat(endedInPick()) : custFiltered());
   /** 右邊（手機在下面）要顯示誰的履歷：有指定就是他，沒有就是篩選結果的第一位 */
   function custSelected() {
     const cs = state.data.customers;
@@ -1549,11 +1568,48 @@
   }
   /** 照「要注意的程度」排（逾期最前），同程度照姓名。第15任：先把每位的程度算好一次再排（原本每次比較都重算兩位，3000 位要算好幾萬次）；排出來的順序跟原本一樣 */
   function sortByAttn(list) {
+    if (state.cf.show === 'ended' && !state.cf.q.trim()) return sortByLastVisit(list); // 已結案的沒有逾期可排
     const rank = new Map(list.map(c => { const a = listAttnOf(c); return [c, a ? a.rank : 9]; }));
     return list.slice().sort((a, b) => (rank.get(a) - rank.get(b)) || String(a.name).localeCompare(String(b.name)));
   }
+  /** 最近一次拜訪的日子。結案那筆還沒翻譯完就確認時，最後拜訪日還是上一次的 → 也看還沒處理完的那筆 */
+  const lastDayOf = c => [String(c.lastVisit || ''), newestVisitDay(c.id)].sort()[1];
+  /** 最近拜訪的排前面（剛結案的在最上面） */
+  function sortByLastVisit(list) {
+    const dayOf = new Map(list.map(c => [c, lastDayOf(c)]));
+    return list.slice().sort((a, b) => dayOf.get(b).localeCompare(dayOf.get(a)) || String(a.name).localeCompare(String(b.name)));
+  }
+  /** 清單的一列：名字、類型、作物、地區，右邊標籤；按了開履歷 */
+  function custRowHtml(c, sel) {
+    const a = listPillOf(c);
+    return `<li><button type="button" class="crow" data-go="${esc(c.id)}" aria-current="${sel && sel.id === c.id}"><span><b data-nomyfix>${esc(c.name)}</b><span class="sub">${esc(kindBi(c.kind || c.type || '農民'))}`
+      + `${c.crop ? '・' + esc(listCropBi(c.crop)) : ''}${c.area ? '・' + esc(regionBi(c.area)) : ''}</span></span>${a ? `<span class="pill ${a.cls}">${esc(a.text)}</span>` : ''}</button></li>`;
+  }
+  /**
+   * 「要注意的」清單最下面固定多一組「已結案的農民」（全部都列，上面那些組照舊），跟著業務、地區、類型篩選。
+   * 原因：結案那筆是 7 天以前的，主管一確認他就不算要注意了，選業務也找不到，看起來像整個不見
+   * （例：Ko Htain Linn 12-06 拜訪、12-14 才確認，選業務 Htoo Myat Lin 找不到；客戶 2026-12-14 回報，第29任）。
+   * 20 位以內、或有選業務時直接展開，再多就先收著
+   */
+  const ENDED_OPEN_MAX = 20;
+  const endedInPick = () => state.data.customers.filter(c => isEndedFarmer(c) && custInPick(c));
+  /** 清單最上面的按鈕：那一組在最下面，前面常有十幾位，沒有這顆會以為沒有他 */
+  function goEndedHtml() {
+    const count = endedInPick().length;
+    return count ? `<button type="button" class="btn goended" data-goended>已結案的農民（${count}）↓</button>` : '';
+  }
+  function endedGroupHtml(sel) {
+    const ended = sortByLastVisit(endedInPick());
+    if (!ended.length) return '';
+    const open = '__ended' in state.grpOpen ? state.grpOpen.__ended : !!state.cf.staff || ended.length <= ENDED_OPEN_MAX;
+    return `<details class="grp" data-grp="__ended"${open ? ' open' : ''}><summary>已結案的農民（${ended.length}）</summary><ul>${ended.map(c => custRowHtml(c, sel)).join('')}</ul></details>`;
+  }
   function renderCustList() {
-    const list = custFiltered(), sel = custSelected();
+    const sel = custSelected(), groups = custGroupsHtml(custFiltered(), sel);
+    return showsEndedGroup() ? goEndedHtml() + groups + endedGroupHtml(sel) : groups;
+  }
+  /** 清單照業務分組；沒有人就寫原因 */
+  function custGroupsHtml(list, sel) {
     if (!list.length) return `<p class="empty">${state.cf.q ? '找不到符合的客戶<span class="my">ကိုက်ညီသော ဖောက်သည် မတွေ့ပါ</span>' : state.cf.show === 'attn' ? '沒有要注意的客戶（篩選選「全部客戶」可以看全部）<span class="my">သတိပြုရမည့် ဖောက်သည် မရှိပါ（စစ်ထုတ်ရာတွင် 「ဖောက်သည် အားလုံး」 ရွေးပြီး အားလုံး ကြည့်နိုင်သည်）</span>' : '沒有符合篩選的客戶<span class="my">စစ်ထုတ်မှုနှင့် ကိုက်ညီသော ဖောက်သည် မရှိပါ</span>'}</p>`;
     const order = (state.data.staffList || []).map(s => s.name);
     const groups = {};
@@ -1562,11 +1618,7 @@
     const openDefault = list.length <= 40 || names.length === 1;
     return `<p class="sub" style="margin:0 0 6px">共 ${list.length} 位<span class="my">စုစုပေါင်း ${list.length} ဦး</span></p>` + names.map(k => {
       const open = k in state.grpOpen ? state.grpOpen[k] : openDefault;
-      return `<details class="grp" data-grp="${esc(k)}"${open ? ' open' : ''}><summary>${k === NO_STAFF ? esc(k) : staffTag(k)}（${groups[k].length}）</summary><ul>${sortByAttn(groups[k]).map(c => {
-        const a = listPillOf(c);
-        return `<li><button type="button" class="crow" data-go="${esc(c.id)}" aria-current="${sel && sel.id === c.id}"><span><b data-nomyfix>${esc(c.name)}</b><span class="sub">${esc(kindBi(c.kind || c.type || '農民'))}`
-          + `${c.crop ? '・' + esc(listCropBi(c.crop)) : ''}${c.area ? '・' + esc(regionBi(c.area)) : ''}</span></span>${a ? `<span class="pill ${a.cls}">${esc(a.text)}</span>` : ''}</button></li>`;
-      }).join('')}</ul></details>`;
+      return `<details class="grp" data-grp="${esc(k)}"${open ? ' open' : ''}><summary>${k === NO_STAFF ? esc(k) : staffTag(k)}（${groups[k].length}）</summary><ul>${sortByAttn(groups[k]).map(c => custRowHtml(c, sel)).join('')}</ul></details>`;
     }).join('');
   }
   function bindCustomers() {
@@ -1574,7 +1626,7 @@
     if (q) q.addEventListener('input', () => {
       state.cf.q = q.value; const box = $('custList'); box.innerHTML = renderCustList(); bindCustList(box); biDom(box);
       // 0.4.75（1號主管清單低3）：履歷跟著換（指定的客戶不在搜尋結果裡就改看結果第一位）；只重畫履歷那一欄
-      if (state.trial && !custFiltered().some(c => c.id === state.trial)) state.trial = null;
+      if (state.trial && !custListed().some(c => c.id === state.trial)) state.trial = null;
       const c = custSelected(), d = $('custDetail');
       if (d && d.dataset.cid !== (c ? c.id : '')) refreshCustDetail();
     });
@@ -1583,7 +1635,21 @@
   }
   function bindCustList(box) {
     if (!box) return;
-    box.querySelectorAll('details[data-grp]').forEach(el => el.addEventListener('toggle', () => { state.grpOpen[el.dataset.grp] = el.open; }));
+    box.querySelectorAll('details[data-grp]').forEach(el => {
+      const drawnOpen = el.open, isEndedGrp = el.dataset.grp === '__ended';
+      el.addEventListener('toggle', () => {
+        // 瀏覽器畫出「本來就打開」的分組時會自己發一次 toggle，不是使用者按的 → 已結案那組不記，不然選過一次業務，回到全部業務時一百多位整串攤開
+        if (isEndedGrp && !('__ended' in state.grpOpen) && el.open === drawnOpen) return;
+        state.grpOpen[el.dataset.grp] = el.open;
+      });
+    });
+    const goEnded = box.querySelector('[data-goended]');
+    if (goEnded) goEnded.addEventListener('click', () => {
+      const group = box.querySelector('details[data-grp="__ended"]');
+      group.open = true;
+      group.scrollIntoView({ block: 'start' });
+      group.querySelector('summary').focus({ preventScroll: true }); // 用鍵盤操作的人接著按 Tab 就是這一組，不會跳回最上面
+    });
     bindGo(box); // 綁過的會標 data-bound，render() 再綁整頁時不會重複
   }
 
@@ -1605,7 +1671,7 @@
     const optVals = { staff: staffNames.map(v => (Array.isArray(v) ? v[0] : v)), area: uniq(cs.map(c => c.area)), type: typeOpts };
     Object.keys(optVals).forEach(k => { if (f[k] && optVals[k].indexOf(f[k]) < 0) f[k] = ''; });
     const tools = `<div class="custtools"><input type="search" id="custQ" placeholder="搜尋全部客戶：名字、電話、編號、作物" value="${esc(f.q)}" aria-label="搜尋客戶">
-      <div class="filters">${sel('show', '顯示', [['attn', '要注意的'], ['all', '全部客戶']])}${sel('staff', '業務', staffNames, '全部業務')}${sel('area', '地區', uniq(cs.map(c => c.area)), '全部地區')}`
+      <div class="filters">${sel('show', '顯示', [['attn', '要注意的'], ['all', '全部客戶'], ['ended', '已結案的農民'] /* 董事長 2026-12-14：總經理帳號也要看得到已結案的農民 */])}${sel('staff', '業務', staffNames, '全部業務')}${sel('area', '地區', uniq(cs.map(c => c.area)), '全部地區')}`
         + `${sel('type', '類型', ['一般農民', '試作農民', '推廣農民', '盤商', '種子商'].concat(cs.some(c => (c.type || '農民') === '農民' && !c.kind) ? ['農民'] : []), '全部類型') /* 0.5.11 低B：可以只看一般／試作／推廣農民；還有沒分類的舊資料才多一個「農民」 */}`
         + `</div>
       <span class="sub">要注意的＝逾期、今天該回訪、試作進行中、未簽約的店、7 天內拜訪過<span class="my">သတိပြုရန်＝ရက်လွန်၊ ယနေ့ပြန်လည်သွားရောက်ရန်၊ နှိုင်းယှဉ် လုပ်ဆောင်နေဆဲ၊ စာချုပ်မချုပ်ရသေးသောဆိုင်၊ ၇ ရက်အတွင်း သွားရောက်ပြီး</span></span></div>`;

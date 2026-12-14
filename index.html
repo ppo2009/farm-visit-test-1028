@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261202-230954">
+<meta name="app-build" content="build-20261214-185301">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -612,6 +612,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <!-- 第28任 2026-11-19 董事長「已結案農民在田間打卡跟執行任務移除，但要在歷史成就出現這個業務曾經完成的推廣農民」 -->
   <section class="msec" id="mineEnded">
     <h2>已結案的農民<span class="my">ပိတ်သိမ်းပြီးသော လယ်သမားများ</span></h2>
+    <p class="sub" id="endedHint" aria-live="polite"></p>
     <div id="endedFarmers"></div>
   </section>
   <section class="msec" id="mineNewCust">
@@ -657,7 +658,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   </div>
   <!-- 第29任 2026-11-25 董事長「結案那邊可以新增下拉搜尋，分人、事、時、地、物查過往紀錄」：搜自己負責、已結案的農民，按了到種植資料看完整紀錄 -->
   <section class="msec" id="closeSearch">
-    <h2>查過往紀錄<span class="my">ယခင်မှတ်တမ်းများ ရှာဖွေရန်</span><span class="sub">自己負責、已結案的農民，按名字看種植紀錄<span class="my">မိမိတာဝန်ခံ၍ ပိတ်သိမ်းပြီးသော လယ်သမားများ၊ အမည်ကိုနှိပ်၍ စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ပါ</span></span></h2>
+    <h2>查過往紀錄<span class="my">ယခင်မှတ်တမ်းများ ရှာဖွေရန်</span><span class="sub" id="csNoteGm" data-tr="待譯" hidden>全部業務、已結案的農民，按名字看種植紀錄</span><span class="sub" id="csNote">自己負責、已結案的農民，按名字看種植紀錄<span class="my">မိမိတာဝန်ခံ၍ ပိတ်သိမ်းပြီးသော လယ်သမားများ၊ အမည်ကိုနှိပ်၍ စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ပါ</span></span></h2>
     <!-- 董事長同天更正：「不是把人事時地物放進一個下拉，是五個下拉」：人（農民）、事（一般／對照／推廣）、時（年份）、地（地區）、物（作物），一起篩 -->
     <div class="fields">
       <div><label class="lab" for="csWho">人（農民）<span class="my">လူ（လယ်သမား）</span></label><select id="csWho"><option value="">全部 အားလုံး</option></select></div>
@@ -666,6 +667,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <div><label class="lab" for="csWhere">地（地區）<span class="my">နေရာ（ဒေသ）</span></label><select id="csWhere"><option value="">全部 အားလုံး</option></select></div>
       <div><label class="lab" for="csThing">物（作物）<span class="my">သီးနှံ（သီးနှံ）</span></label><select id="csThing"><option value="">全部 အားလုံး</option></select></div>
     </div>
+    <p class="sub" id="csHint" aria-live="polite"></p>
     <p class="sub" id="csSum" aria-live="polite"></p>
     <ul id="csList"></ul>
   </section>
@@ -676,7 +678,11 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <h2>種植資料<span class="my">စိုက်ပျိုးမှု အချက်အလက်</span><span class="sub">結案經主管審核後，在這裡看完整紀錄、產生 Word／မန်နေဂျာ အတည်ပြုပြီးသော ပိတ်သိမ်းမှုများ ဤနေရာတွင် ကြည့်ပြီး Word ထုတ်ပါ</span></h2>
   <div class="fields">
     <div><label class="lab" for="plFarmer">選擇已結案的農民（主管審核通過）<span class="my">ပိတ်သိမ်းပြီး လယ်သမား ရွေးပါ</span></label>
-      <select id="plFarmer"><option value="">— 請選擇 ရွေးပါ —</option></select></div>
+      <select id="plFarmer"><option value="">— 請選擇 ရွေးပါ —</option></select>
+      <!-- 第29任 2026-12-14 客戶「結案的農民種植資料沒出現」：寫清楚這裡列誰、名單有沒有更新成功 -->
+      <p class="sub" id="plListHint" aria-live="polite"></p>
+      <p class="sub" id="plScope" data-tr="待譯">只列你自己負責、主管已經確認結案的農民；別的業務負責的不會出現。</p>
+      <p class="sub" id="plScopeGm" data-tr="待譯" hidden>全部業務已經確認結案的農民都在這裡。</p></div>
     <!-- 0.4.61 董事長：選擇農民後下面的資料應該自動載入，不是要填寫的 → 先顯示目前資料（唯讀），按「修改」才變表單 -->
     <div class="progress" id="plCard" hidden aria-live="polite"></div>
     <!-- 0.4.77 董事長「修改種植資料改為生成 WORD 檔」：大按鈕產生 Word（種植資料＋全部拜訪＋照片），修改留成旁邊的小按鈕 -->

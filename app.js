@@ -455,6 +455,7 @@
     let prev = '';
     while (st.length && !prev) { const t = st.pop(); if (t !== state.homeTab) prev = t; }
     setHomeTab(prev || 'punch', true);
+    pullForEndedTab(state.homeTab); // 跟按分頁一樣：回到種植資料也要看得到剛結案的
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
   }
   function refreshNavBack() {
@@ -479,10 +480,100 @@
     renderPlantHistory(); // 0.4.77 種植資料的完整紀錄：只有在這一頁才讀、離開就收起（換掉讀取記號，晚到的結果不會再打開）
     if (tab === 'close') renderCloseSearch(); // 第29任：結案分頁「查過往紀錄」用最新的已結案名單
   }
+  /**
+   * 按到會列「已結案農民」的分頁（歷史成就、結案、種植資料）就抓一次最新名單。
+   * 原因：畫面一直開著時，沒東西要傳就最多 5 分鐘才抓一次（AUTO_PULL_MS）→ 主管剛確認結案，業務馬上點種植資料找不到人（第29任 2026-12-14）。
+   * 30 秒內抓到過就不再抓，來回切分頁不會一直耗流量；上次沒抓到的，再按就馬上再抓
+   */
+  const ENDED_TABS = ['mine', 'close', 'plant'];
+  const TAB_PULL_GAP_MS = 30 * 1000;
+  const justPulled = at => Math.abs(Date.now() - (at || 0)) < TAB_PULL_GAP_MS; // 絕對值：手機時間被往回調之後，不會一直以為剛抓過
+  let listPulling = false; // 正在抓名單：連按分頁不重複抓
+  async function pullForEndedTab(tab) {
+    if (ENDED_TABS.indexOf(tab) < 0 || listPulling) return;
+    const failedLast = state.listState === 'fail' || state.listState === 'full';
+    if (!failedLast && (justPulled(state.lastPullAt) || justPulled(state.listPullAt))) return;
+    await pullEndedList();
+  }
+  /**
+   * 只抓名單，不上傳：借用整套同步（syncNow）的話，訊號差時每按一次分頁就把沒傳完的照片整包重送一次，背景正在上傳時也抓不了（提交前審查）。
+   * 沒傳的拜訪照舊交給每分鐘那次同步
+   */
+  async function pullEndedList() {
+    listPulling = true;
+    showListState('busy');
+    try {
+      const cfg = await getConfig();
+      const result = { listOnly: true };
+      if (!cfg || !cfg.deviceKey || await syncPullLatest(cfg, result)) { showListState(''); return; } // 沒登入，或這次發現登入失效（已經跳登入頁）
+      const kind = listStateOf(result);
+      if (!kind) state.listPullAt = Date.now();
+      showListState(kind);
+      if (!kind && state.view === 'home') await renderHome();
+    } catch (e) {
+      noteErr('抓名單', e);
+      showListState('fail');
+    } finally {
+      listPulling = false;
+    }
+  }
+  /** 現在停在會列已結案農民的分頁 */
+  const onEndedTab = () => state.view === 'home' && ENDED_TABS.indexOf(state.homeTab) >= 0;
+  /**
+   * 開 App、切回 App、連上網路時的同步。停在這三個分頁就先寫「正在抓」，不讓人以為沒有；一般同步沒抓成（沒網路、背景上傳佔著）就自己再抓一次名單。
+   * 最常見的用法：業務停在種植資料，切去聊天請主管確認結案，再切回來看（第29任 2026-12-14）
+   */
+  async function syncOnShow() {
+    if (!onEndedTab()) { await syncNow(); return; }
+    const uploading = (await myVisits()).some(v => v.status === 'pending' && !(v.nextTry > Date.now())); // 傳失敗、排了時間再試的不算：這次不會傳，不用多抓一份
+    if (uploading) { // 照片要傳一陣子，也可能一直傳不上去：名單很小，先抓，不排在上傳後面
+      if (!listPulling) pullEndedList();
+      await syncNow();
+      return;
+    }
+    showListState('busy');
+    await syncNow();
+    if (state.listState && !listPulling) await pullEndedList();
+  }
+  /**
+   * 三個分頁的名單旁邊那行字：正在抓、沒抓到、手機存不下；抓到了就不寫。
+   * 沒抓到時只會看到「還沒有已結案的農民」，業務會以為沒結案成功（例：2026-12-14 Htoo Myat Lin 找不到剛結案的 Ko Htain Linn，第29任）
+   */
+  const LIST_STATE_TEXT = {
+    busy: '正在抓最新名單…',
+    fail: '這次沒抓到最新名單，剛結案的農民可能還沒出現。請確認有網路，再按一次這個分頁。',
+    full: '手機存不下最新名單（可能空間不足），剛結案的農民可能還沒出現。請清出空間，再按一次這個分頁。'
+  };
+  function showListState(kind) {
+    state.listState = kind;
+    ['endedHint', 'csHint', 'plListHint'].forEach(id => { $n(id).textContent = LIST_STATE_TEXT[kind] || ''; });
+  }
+  /** 這次同步的結果 → 那行字要寫哪一種（後台版本比較舊只是提醒，名單有抓到） */
+  function listStateOf(result) {
+    if (!result || result.error || result.pullWarn) return 'fail';
+    return result.syncWarn && result.syncWarn !== FarmCore.OLD_SRV_WARN ? 'full' : '';
+  }
+  const viewer = { isGM: false }; // 現在登入的是不是總經理（每次重畫名單時更新）
+  /** 種植資料、查過往紀錄的說明：業務只列自己負責的（網頁原本就這樣寫），總經理換成「全部業務」那句；換人登入再換回來 */
+  function showScopeNotes(cfg) {
+    const isGM = cfg.role === '總經理', changed = isGM !== viewer.isGM;
+    viewer.isGM = isGM;
+    if (!changed) return;
+    ['csNote', 'plScope'].forEach(id => { $n(id).hidden = isGM; });
+    ['csNoteGm', 'plScopeGm'].forEach(id => { $n(id).hidden = !isGM; });
+  }
+  /** 總經理的已結案名單是全部業務的（後台 endedMine_，董事長 2026-12-14）→ 每位後面寫是哪個業務負責；業務自己的名單照舊不寫 */
+  const endedOwner = f => (viewer.isGM && f.staff ? `負責業務 ${f.staff}` : '');
+  /** 下拉選項沒變就不重畫：同步完會重畫名單，業務正在選的時候選單會被關掉 */
+  function setOptions(sel, html) {
+    if (sel._optHtml === html) return;
+    sel.innerHTML = html;
+    sel._optHtml = html;
+  }
   function initHomeTabs() {
     let saved = '';
     try { saved = localStorage.getItem('farm-home-tab') || ''; } catch (e) { /* 讀不了 */ }
-    document.querySelectorAll('[data-htab]').forEach(b => b.addEventListener('click', () => { setHomeTab(b.dataset.htab); window.scrollTo(0, 0); }));
+    document.querySelectorAll('[data-htab]').forEach(b => b.addEventListener('click', () => { setHomeTab(b.dataset.htab); window.scrollTo(0, 0); pullForEndedTab(b.dataset.htab); }));
     const nb = document.getElementById('navBack'); if (nb) nb.addEventListener('click', navBack); // 第26任：舊頁面沒有這顆就略過
     setHomeTab(saved, true);
   }
@@ -573,7 +664,7 @@
     const place = f => [f.town, f.village].filter(Boolean).join('・');
     // 董事長 2026-11-25（客戶：已結案的農民要能點進去看他過去的種植紀錄）：名字做成按鈕，按了跳到「種植資料」直接選好這位
     const row = f => `<li><button type="button" class="btn2 small" data-endedcid="${esc(f.id)}">${esc(f.name || '')}　看種植紀錄 ›<span class="my">စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ရန် ›</span></button>`
-      + `｜${esc(f.id)}${place(f) ? '｜' + esc(place(f)) : ''}${f.lastVisit ? `｜最後拜訪 နောက်ဆုံး သွားရောက်မှု ${esc(f.lastVisit)}` : ''}</li>`;
+      + `｜${esc(f.id)}${endedOwner(f) ? '｜' + esc(endedOwner(f)) : ''}${place(f) ? '｜' + esc(place(f)) : ''}${f.lastVisit ? `｜最後拜訪 နောက်ဆုံး သွားရောက်မှု ${esc(f.lastVisit)}` : ''}</li>`;
     box.innerHTML = groups.length
       ? groups.map(([k, fs]) => `<h3>${esc(k)}（${fs.length}）</h3><ul>${fs.map(row).join('')}</ul>`).join('')
       : '<p class="sub">還沒有已結案的農民<span class="my">ပိတ်သိမ်းပြီးသော လယ်သမား မရှိသေးပါ</span></p>';
@@ -583,7 +674,8 @@
     const sel = document.getElementById('closeFarmer');
     if (!sel) return; // 舊頁面沒有這個選單
     const server = (await Store.getMeta('farmers')) || [], local = ((await myLocal('localCustomers')) || []).filter(l => !server.some(f => f.tempId && f.tempId === l.id)); // R13-02：後台已有同一位（tempId）就不重複列
-    const me = String(((await getConfig()) || {}).name || '');
+    const cfg = (await getConfig()) || {}, me = String(cfg.name || '');
+    showScopeNotes(cfg); // 放這裡：每次重畫名單都會跑，別的畫面換人登入，這一頁同步完也跟著換
     // state.closeList 照舊只放農民（種植資料分頁用）；state.mineAll 是全部自己負責的
     const allMine = server.concat(local.filter(l => !server.some(f => f.id === l.id)))
       .filter(f => f.pending || String(f.staff || '') === me);
@@ -603,9 +695,9 @@
     if (typeof document.querySelectorAll === 'function') document.querySelectorAll('#mineType [data-mtype]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mtype === mtype)));
     const isFarmer = FARMER_GROUPS.indexOf(mtype) >= 0;
     const keep = sel.value;
-    sel.innerHTML = `<option value="">— 選一位${mtype} ${MINE_TYPES[mtype]} တစ်ဦး ရွေးပါ —</option>` + list.map(f => `<option value="${esc(f.id)}">${esc(f.name)}${f.area ? '｜' + esc(String(f.area).trim() /* 0.4.89 地區完整顯示（業務－地區），不切字 */) : ''}`
+    setOptions(sel, `<option value="">— 選一位${mtype} ${MINE_TYPES[mtype]} တစ်ဦး ရွေးပါ —</option>` + list.map(f => `<option value="${esc(f.id)}">${esc(f.name)}${f.area ? '｜' + esc(String(f.area).trim() /* 0.4.89 地區完整顯示（業務－地區），不切字 */) : ''}`
       + `${isFarmer ? '｜' + esc(growLabel(growOfId[f.id])) : ''}｜${esc(visitAge(latestVisitDay(f.lastVisit, [f.id, f.tempId], state.myVisitList), today).text.split('／')[0])}`
-      + `${f.pending ? '（新，未上傳 အသစ်၊ မတင်ရသေး）' : ''}</option>`).join(''); // 0.4.82 選項加「距上次拜訪 N 天」（選項不能上色，靠文字）
+      + `${f.pending ? '（新，未上傳 အသစ်၊ မတင်ရသေး）' : ''}</option>`).join('')); // 0.4.82 選項加「距上次拜訪 N 天」（選項不能上色，靠文字）
     sel.value = keep && list.some(f => f.id === keep) ? keep : '';
     sel.disabled = !list.length;
     state.mineGrow = growOfId;
@@ -651,7 +743,7 @@
     const ended = state.endedMine || [];
     const keep = sel.value;
     const opt = f => `<option value="${esc(f.id)}">${esc(f.name)}${f.area ? '｜' + esc(String(f.area).trim() /* 0.4.89 地區完整顯示（業務－地區），不切字 */) : ''}</option>`;
-    sel.innerHTML = (ended.length ? '<option value="">— 請選擇 ရွေးပါ —</option>' : '<option value="">還沒有審核通過的結案農民／အတည်ပြုပြီး ပိတ်သိမ်းထားသော လယ်သမား မရှိသေး</option>') + ended.map(opt).join(''); // 全部都是已結案：不再分組
+    setOptions(sel, (ended.length ? '<option value="">— 請選擇 ရွေးပါ —</option>' : '<option value="">還沒有審核通過的結案農民／အတည်ပြုပြီး ပိတ်သိမ်းထားသော လယ်သမား မရှိသေး</option>') + ended.map(opt).join('')); // 全部都是已結案：不再分組
     sel.disabled = !ended.length;
     sel.value = keep && ended.some(f => f.id === keep) ? keep : '';
     if (!sel.value) { $n('plCard').hidden = true; $n('plBtns').hidden = true; renderPlantHistory(); }
@@ -674,7 +766,8 @@
     const u = o.areaUnit || '英畝', blank = '<span class="sub">未填 မဖြည့်ရသေး</span>';
     const val = x => (x === '' || x == null ? blank : esc(String(x)));
     // 董事長 2026-11-25（客戶：已結案農民點進去要看到日期、天數、照片、電話、面積等詳細資料）：前面加電話、地區、鎮村，種植日期後面加種了幾天
-    const rows = [['電話 ဖုန်း', f.phone], ['地區 ဒေသ', f.area ? String(f.area).trim() : ''], ['鎮・村 မြို့နယ်・ရွာ', [f.town, f.village].filter(Boolean).join('・')],
+    const owner = viewer.isGM ? [['負責業務', f.staff]] : []; // 總經理看的是全部業務的農民（第29任 2026-12-14）
+    const rows = [...owner, ['電話 ဖုန်း', f.phone], ['地區 ဒေသ', f.area ? String(f.area).trim() : ''], ['鎮・村 မြို့နယ်・ရွာ', [f.town, f.village].filter(Boolean).join('・')],
       ['種子公司 မျိုးစေ့ ကုမ္ပဏီ', co], ['作物 သီးနှံ', f.crop ? cropText(f.crop) : ''], ['代碼 ကုဒ်', f.varCode], ['種植日期 စိုက်သည့်ရက်', f.plantDate],
       ['種植天數 စိုက်ပျိုးရက်ပေါင်း', plantDaysText(f)],
       ['目前種植面積 လက်ရှိ စိုက်ဧက', f.areaNow === '' || f.areaNow == null ? '' : `${f.areaNow} ${u}`], ['可種植面積 စိုက်နိုင်သော ဧက', f.areaMax === '' || f.areaMax == null ? '' : `${f.areaMax}`
@@ -762,7 +855,7 @@
     if (id === 'csWhen') for (let y = FIRST_SEARCH_YEAR; y <= Number(mmDay(0).slice(0, 4)); y++) values.push(String(y));
     const uniq = values.filter((v, i) => values.indexOf(v) === i);
     if (id === 'csWhen') uniq.sort();
-    el.innerHTML = '<option value="">全部 အားလုံး</option>' + uniq.map(v => `<option value="${esc(v)}">${esc(pick.label(v, list))}</option>`).join('');
+    setOptions(el, '<option value="">全部 အားလုံး</option>' + uniq.map(v => `<option value="${esc(v)}">${esc(pick.label(v, list))}</option>`).join(''));
     el.value = uniq.indexOf(keep) >= 0 ? keep : '';
   }
   function closeSearchHit(f, chosen) {
@@ -778,7 +871,7 @@
     const hits = ended.filter(f => closeSearchHit(f, chosen));
     const place = f => [f.area, f.town, f.village].filter(Boolean).join('・');
     list.innerHTML = hits.map(f => `<li><button type="button" class="btn2 small" data-endedcid="${esc(f.id)}">${esc(f.name || '')}　看種植紀錄 ›<span class="my">စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ရန် ›</span></button>`
-      + `｜${esc(kindLabel(f.kind))}${f.crop ?'｜' + esc(cropText(f.crop)) : ''}${place(f) ? '｜' + esc(place(f)) : ''}${f.lastVisit ? '｜最後拜訪 ' + esc(f.lastVisit) + '（နောက်ဆုံးသွားရောက်မှု ' + esc(f.lastVisit) + '）' : ''}</li>`).join('');
+      + `｜${esc(kindLabel(f.kind))}${endedOwner(f) ? '｜' + esc(endedOwner(f)) : ''}${f.crop ?'｜' + esc(cropText(f.crop)) : ''}${place(f) ? '｜' + esc(place(f)) : ''}${f.lastVisit ? '｜最後拜訪 ' + esc(f.lastVisit) + '（နောက်ဆုံးသွားရောက်မှု ' + esc(f.lastVisit) + '）' : ''}</li>`).join('');
     $n('csSum').textContent = !(state.endedMine || []).length ? '還沒有已結案的農民／ပိတ်သိမ်းပြီးသော လယ်သမား မရှိသေးပါ'
       : filtered ? `找到 ${hits.length} 位／${hits.length} ဦး တွေ့ရှိသည်` : `共 ${hits.length} 位已結案的農民／ပိတ်သိမ်းပြီးသော လယ်သမား စုစုပေါင်း ${hits.length} ဦး`;
   }
@@ -1332,6 +1425,8 @@
     el.hidden = false; el.innerHTML = (o.timelineOnly ? '<h3>生長過程／ကြီးထွားမှု အဆင့်ဆင့်</h3>' : '<h3>過往紀錄／ယခင် မှတ်တမ်း</h3>') + '<p class="sub">讀取中…／ဖတ်နေသည်</p>';
     let r;
     try { r = await gasCall(Object.assign({ action: 'myHistory', cid }, o.scope ? { scope: o.scope } : {})); } catch (e) { r = { ok: false, message: '網路不穩，請再試一次／ထပ်ကြိုးစားပါ' }; }
+    // 總經理的種植資料列全部業務已結案的農民，被擋下＝他已經不是已結案（改回往來中、被刪除），不是「不是你負責的」（第29任 2026-12-14）
+    if (r && !r.ok && r.code === 'NOT_ALLOWED' && viewer.isGM && !o.scope) r = { ok: false, message: '這位農民已經不在已結案名單（可能改回往來中或被刪除），請再按一次「種植資料」更新名單' };
     if (r && !r.ok && r.code === 'NOT_ALLOWED') r = { ok: false, message: '只能看自己負責的客戶／ကိုယ်တာဝန်ယူထားသော ဖောက်သည်သာ' }; // 0.4.75 舊後台不認得 scope：照實說，不當掉
     if (el._tok !== tok) return; // 讀的途中換了客戶，新的那次接手
     if (!current()) { el.hidden = true; el.innerHTML = ''; el._tok = null; return; }
@@ -2275,7 +2370,10 @@
   async function fillQuickFill() {
     const box = $n('quickFillBox'), sel = $n('quickFill');
     const want = quickType();
-    const list = ((await Store.getMeta('endedMine')) || []).filter(c => (c.type || '農民') === want);
+    // 總經理的已結案名單有別的業務的農民（只給種植資料看）→ 快速帶入照舊只列自己負責的
+    const cfg = (await getConfig()) || {};
+    const mine = c => cfg.role !== '總經理' || String(c.staff || '') === String(cfg.name || '');
+    const list = ((await Store.getMeta('endedMine')) || []).filter(c => (c.type || '農民') === want && mine(c));
     state.quickList = list;
     box.hidden = !list.length; // 沒有舊客戶就不顯示
     sel.innerHTML = '<option value="">— 選一位帶入（可不選） တစ်ဦး ရွေးပြီး ထည့်ပါ (မရွေးလည်းရ) —</option>' + list.map(c => { const tv = [c.town, c.village].filter(Boolean).join('・');
@@ -4645,7 +4743,8 @@
       if (r && r.busy) { $('syncState').textContent = '背景上傳中…／နောက်ကွယ်မှ တင်နေသည်…'; return; }
       if (r && r.rejected) toast(`有 ${r.rejected} 筆拜訪被後台退回、沒有收／သွားရောက်မှု ${r.rejected} ခုကို ဆာဗာမှ ပြန်ပို့ထားပြီး လက်မခံပါ：${r.rejectMsg || ''}`, 8000); // 抓BUG第17輪 手機2：加了緬文字多一倍，顯示時間也拉長 // 第28任保哥式審查：被拒當下就說原因（例如沒拍照要重新打卡）
       // 抓BUG第4輪 手機組1：r.sent 只算拜訪 → 自動同步送出打勾、後台已確認，任務清單卻沒重畫（還寫「再按一下可取消」）。送了打勾也要往下重畫
-      if (auto && r && !r.error && !r.sent && !r.ticksSent && Date.now() - (state.lastPullAt || 0) < AUTO_PULL_MS) { $('syncState').textContent = r.syncWarn || ''; return; } // 第25任 審查第三批：自動那次、沒東西傳、5 分鐘內抓過 → 不抓不重畫（finally 照樣更新待上傳筆數）
+      // 第29任 2026-12-14：時間差用絕對值（手機時間被往回調之後，原本一直不抓）；畫面上還寫著「沒抓到最新名單」就不等 5 分鐘
+      if (auto && r && !r.error && !r.sent && !r.ticksSent && state.listState !== 'fail' && Math.abs(Date.now() - (state.lastPullAt || 0)) < AUTO_PULL_MS) { $('syncState').textContent = r.syncWarn || ''; return; } // 第25任 審查第三批：自動那次、沒東西傳、5 分鐘內抓過 → 不抓不重畫（finally 照樣更新待上傳筆數）
       if (r && !r.error && !r.sent && await syncPullLatest(cfg, r)) return;
       await syncAfter(cfg, r);
     } catch (e) {
@@ -4661,7 +4760,7 @@
     const sentAt = Date.now();
     const data = await post(cfg.gasUrl, { action: 'sync', deviceKey: cfg.deviceKey, ask: (typeof FarmCore !== 'undefined' && FarmCore.buildAsk) ? await FarmCore.buildAsk() : undefined }).catch(() => null); // R19：問自己手機上的暫存收到了沒
     if (data && data.ok) { // 0.4.91 高1：帶送出時的金鑰，換了帳號就整份丟掉
-      state.lastPullAt = Date.now(); // 第25任 審查第三批：抓成功才算（失敗下一分鐘照樣再抓）
+      if (!r.listOnly) state.lastPullAt = Date.now(); // 第25任 審查第三批：抓成功才算（失敗下一分鐘照樣再抓）；按分頁只抓名單的不算，5 分鐘那次要做的事（清暫存、送錯誤紀錄）照舊輪得到
       // R13-01：寫回失敗（空間不足等）不中斷，記住「暫存先別清」、畫面寫提示
       try { await rememberServer(data, sentAt, cfg.deviceKey); } catch (e) { r.syncWarn = FarmCore.SYNC_WARN || '同步資料寫回手機失敗，稍後再同步／စင့်ခ်ဒေတာ ဖုန်းထဲ ပြန်သိမ်းမရပါ၊ နောက်မှ ထပ်စင့်ခ်လုပ်မည်'; } // R14：暫存清理看後台快取，這裡只要提示
       if (!r.syncWarn && typeof FarmCore !== 'undefined' && FarmCore.oldServer && FarmCore.oldServer(data)) r.syncWarn = FarmCore.OLD_SRV_WARN; // R20（GPT 04）：後台被單獨退回舊版 → 不清理、提示
@@ -4674,6 +4773,9 @@
   }
   /** 同步：上傳、抓完之後——上傳狀態列、清理暫存、比對種植資料、重畫首頁或選單、送錯誤紀錄 */
   async function syncAfter(cfg, r) {
+    const listFailed = r && r.pullWarn && onEndedTab(); // 人停在名單那一頁，每分鐘那次沒抓到也要寫出來
+    // 名單旁邊還寫著「正在抓」「沒抓到」→ 換成這次的結果。另外那支（pullEndedList）還在抓就不動，等它自己寫結果，不然會先閃一下「沒抓到」
+    if (!listPulling && (state.listState || listFailed)) showListState(listStateOf(r));
     $('syncState').textContent = r && r.error ? r.error : r && r.pullWarn && !r.syncWarn ? r.pullWarn : (r && r.syncWarn) || ''; // R13-01：寫回失敗的提示也顯示（第25任 審查⑫：抓資料失敗的提醒也顯示）
     // 0.4.81（0.4.80 巡檢中1）：上傳、同步完成 → 種植資料的紀錄切回來要重讀（這裡不馬上重讀，省流量）
     if (r && !r.error) { const ph = document.getElementById('plHistory'); if (ph) ph._doneCid = null; }
@@ -4783,7 +4885,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261202-230954'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261214-185301'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
@@ -5368,8 +5470,8 @@
   /** 自動上傳的時機：有網路時、切回這個畫面時、每分鐘一次 */
   function bindAutoSync() {
     // 自動上傳的時機：有網路時、切回這個畫面時、每分鐘一次
-    window.addEventListener('online', syncNow);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+    window.addEventListener('online', syncOnShow);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncOnShow(); });
     setInterval(syncNow, 60 * 1000, { auto: true }); // 第25任 審查第三批：第三個參數會傳給 syncNow，標「自動」——有要上傳的照常傳；沒有的話抓最新資料至少隔 AUTO_PULL_MS
     window.addEventListener('offline', () => { $('syncState').textContent = '沒有網路，資料先存在手機裡／အင်တာနက် မရှိ၊ ဖုန်းထဲ သိမ်းထားသည်'; });
   }
@@ -5396,7 +5498,7 @@
         let had = true; try { const c = FarmLock._t.load(); had = !!(c && (c.method === 'bio' || c.method === 'pattern')); } catch (x) { had = true; }
         if (had) { await lockHooks().lockout('解鎖功能出錯，請用帳號密碼重新登入（沒上傳的資料還在手機裡）'); return; }
       }
-      await showHome(); syncNow();
+      await showHome(); syncOnShow();
     } else showLogin();
   }
 
