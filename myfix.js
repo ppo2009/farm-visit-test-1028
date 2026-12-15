@@ -128,8 +128,10 @@
      例：'送出／（送出的緬文）' → { my: '（送出的緬文）', zh: '送出' } */
   const FRAG_RE = new RegExp(MY_CLASS + '(?:[' + MY_LO + '-' + MY_HI + String.fromCharCode(0x200b, 0x200c, 0x200d) + ' ]*' + MY_CLASS + ')?', 'g');
   const ZH_RE = new RegExp('[' + String.fromCharCode(0x3400) + '-' + String.fromCharCode(0x9fff) + '][^<>`\'"${}' + MY_LO + '-' + MY_HI + ']*', 'g');
+  const SLOT_RE = new RegExp('[{][_' + String.fromCharCode(0x3400) + '-' + String.fromCharCode(0x9fff) + ']+[}]', 'g');
   function zhBefore(line, at) {
-    const before = (line.slice(0, at).match(ZH_RE) || []).pop();
+    // words.js 的整句裡有 {天數} 這種要放進去的字，不是說明：拿掉再找，不然清單上的中文只剩「天數」，看不出是哪一句（第30任）
+    const before = (line.slice(0, at).replace(SLOT_RE, '').match(ZH_RE) || []).pop();
     const any = before || (line.match(ZH_RE) || [])[0] || '';
     return any.replace(/[／/（(\s]+$/, '').trim().slice(-60);
   }

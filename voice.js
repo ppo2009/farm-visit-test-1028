@@ -34,11 +34,11 @@
     const ios = typeof FarmCore === 'object' && FarmCore.isIOS ? FarmCore.isIOS(ua || '') : /iphone|ipad|ipod/i.test(ua || ''), android = /android/i.test(ua || ''); // 第25任 審查第二批：iPad 也認得（共用 FarmCore.isIOS）
     if (ios) return standalone
       ? '麥克風被關掉了：請到 iPhone「設定」→「Safari」→「麥克風」改成「允許」，再回來關掉 App 重開。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - iPhone 「Settings」 → 「Safari」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး App ပိတ်၍ ပြန်ဖွင့်ပါ။'
-      : '麥克風被關掉了：請按網址列左邊的「大小」(aA) →「網站設定」→「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - လိပ်စာဘား ဘယ်ဘက် 「aA」 → 「Website Settings」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်ဖွင့်ပါ။';
+      : '麥克風被關掉了：請按網址列左邊的「大小」(aA) →「網站設定」→「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - လိပ်စာဘား ဘယ်ဘက် 「aA」 → 「Website Settings」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်လည်ဖော်ပြပါ။';
     if (android) return standalone
-      ? '麥克風被關掉了：請長按主畫面上的「田間打卡」圖示 →「應用程式資訊」或「網站設定」→「麥克風」改成「允許」，再回來重開。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - ပင်မစာမျက်နှာပေါ်ရှိ 「လယ်ကွင်း မှတ်တမ်း」 အိုင်ကွန်ကို ဖိနှိပ် → 「App Info」 သို့မဟုတ် 「Site Settings」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်ဖွင့်ပါ။'
-      : '麥克風被關掉了：請按網址列左邊的圖示（鎖頭或「⋮」裡的「設定」）→「權限」→「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - လိပ်စာဘား ဘယ်ဘက် အိုင်ကွန်（သော့ သို့မဟုတ် 「⋮」 ထဲရှိ Settings）→ 「Permissions」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်ဖွင့်ပါ။';
-    return '麥克風被關掉了：請到瀏覽器的網站設定，把這個網站的「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - Browser ၏ ဝဘ်ဆိုက် ဆက်တင်တွင် ဤဝဘ်ဆိုက်၏ 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်ဖွင့်ပါ။';
+      ? '麥克風被關掉了：請長按主畫面上的「田間打卡」圖示 →「應用程式資訊」或「網站設定」→「麥克風」改成「允許」，再回來重開。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - ပင်မစာမျက်နှာပေါ်ရှိ 「လယ်ကွင်း မှတ်တမ်း」 အိုင်ကွန်ကို ကြာကြာ ဖိထား → 「App Info」 သို့မဟုတ် 「Site Settings」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်ဖွင့်ပါ။'
+      : '麥克風被關掉了：請按網址列左邊的圖示（鎖頭或「⋮」裡的「設定」）→「權限」→「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - လိပ်စာဘား ဘယ်ဘက် အိုင်ကွန်（သော့ သို့မဟုတ် 「⋮」 ထဲရှိ Settings）→ 「Permissions」 → 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်လည်ဖော်ပြပါ။';
+    return '麥克風被關掉了：請到瀏覽器的網站設定，把這個網站的「麥克風」改成「允許」，再重新整理。／မိုက်ခရိုဖုန်း ပိတ်ထားသည် - Browser ၏ ဝဘ်ဆိုက် ဆက်တင်တွင် ဤဝဘ်ဆိုက်၏ 「Microphone」 ကို 「Allow」 ပြောင်းပြီး ပြန်လည်ဖော်ပြပါ။';
   }
   /** 辨識錯誤代碼 → 給業務看的話 */
   function errorText(code, ua, standalone) {
@@ -46,7 +46,7 @@
     if (code === 'network') return OFFLINE_MSG;
     if (code === 'no-speech') return '沒有聽到聲音，請靠近手機再按一次 🎤／အသံ မကြားရပါ၊ ဖုန်းနား ကပ်ပြီး 🎤 ထပ်နှိပ်ပါ';
     if (code === 'audio-capture') return '找不到麥克風，或麥克風正被別的程式使用／မိုက်ခရိုဖုန်း ရှာမတွေ့ပါ သို့မဟုတ် အခြား App က သုံးနေသည်';
-    if (code === 'language-not-supported') return '這支手機不支援這個語言的語音辨識，請切換語言或改用錄音／ဤဖုန်းသည် ဤဘာသာစကား အသံဖတ်ခြင်း မပံ့ပိုးပါ၊ ဘာသာစကား ပြောင်းပါ သို့မဟုတ် အသံသွင်း သုံးပါ';
+    if (code === 'language-not-supported') return '這支手機不支援這個語言的語音辨識，請切換語言或改用錄音／ဤဖုန်းသည် ဤဘာသာစကား အသံဖြင့် စာရိုက်ခြင်း မပံ့ပိုးပါ၊ ဘာသာစကား ပြောင်းပါ သို့မဟုတ် အသံသွင်း သုံးပါ';
     return '語音輸入沒有成功，請再按一次，或改用錄音／အသံဖြင့် စာရိုက် မအောင်မြင်ပါ၊ ထပ်နှိပ်ပါ သို့မဟုတ် အသံသွင်း သုံးပါ';
   }
 
@@ -102,7 +102,7 @@
     field.dataset.voice = '1';
     const bar = document.createElement('div'); bar.className = 'voicebar';
     bar.innerHTML = `<button type="button" class="voicebtn" aria-pressed="false"><span class="vlabel">🎤 語音輸入／အသံဖြင့် စာရိုက်</span></button>`
-      + `<button type="button" class="voicelang link" aria-label="切換語音輸入的語言"></button>`
+      + `<button type="button" class="voicelang link" aria-label="切換語音輸入的語言／အသံဖြင့် စာရိုက်ခြင်း ဘာသာစကား ပြောင်းရန်"></button>`
       + `<p class="voicestat sub" data-for="${id}" aria-live="polite" hidden></p>`;
     field.insertAdjacentElement('afterend', bar);
     const btn = bar.querySelector('.voicebtn');

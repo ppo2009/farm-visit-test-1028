@@ -1,10 +1,10 @@
 /* 背景程式：讓網頁沒網路也打得開，並在 Android 手機一有網路時於背景自動上傳 */
 /* global self, caches, clients, FarmCore */
-const VERSION = 'build-20261215-104712';
+const VERSION = 'build-20261215-121105';
 const CACHE = 'farm-visit-' + VERSION;
 const NET_TIMEOUT_MS = 4000; // 0.4.87 中7：網路 4 秒還沒回，手機裡有快取就先用
 const SLOW = {};               // 逾時的記號
-const SHELL = ['./', './index.html', './app.js', './core.js', './config.js', './inapp.js', './unlock.js', './voice.js', './myfix.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const SHELL = ['./', './index.html', './app.js', './core.js', './config.js', './inapp.js', './unlock.js', './voice.js', './myfix.js', './words.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.importScripts('./core.js');
 
@@ -54,7 +54,7 @@ self.addEventListener('fetch', e => {
     // 0.5.25 T10：沒網路又沒存過 → 只有業務頁（/、index.html）的導覽退回業務首頁；主管頁導覽給一頁「要有網路」，其他檔回 503（不再把首頁當成 boss.js 給）
     const shellNav = isNav && /\/(index\.html)?$/.test(url.pathname);
     const offline = () => c.match(e.request, { ignoreSearch: true }).then(hit => hit || (shellNav ? c.match('./index.html')
-      : new Response(isNav ? '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><p style="font:18px sans-serif;padding:24px">沒有網路，這一頁要有網路才能打開，請連上網路再重新整理。<br>အင်တာနက် ချိတ်ပြီး ပြန်ဖွင့်ပါ</p>' : '',
+      : new Response(isNav ? '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><p style="font:18px sans-serif;padding:24px">沒有網路，這一頁要有網路才能打開，請連上網路再重新整理。<br>အင်တာနက် မရှိပါ၊ ဤစာမျက်နှာကို အင်တာနက် ရှိမှ ဖွင့်နိုင်ပါမည်၊ အင်တာနက် ချိတ်ဆက်ပြီး ပြန်လည်ဖော်ပြပါ။</p>' : '',
         { status: 503, headers: { 'Content-Type': isNav ? 'text/html; charset=utf-8' : 'text/plain' } })));
     if (prev && prev.mode === 'cache') { // 網頁這次用的是快取：程式檔也用快取，一整套同一版（背景照樣抓新版存起來）
       const hit = await c.match(e.request, { ignoreSearch: true });

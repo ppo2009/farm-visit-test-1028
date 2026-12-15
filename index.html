@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261215-104712">
+<meta name="app-build" content="build-20261215-121105">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -24,6 +24,7 @@ html[data-view="visit"],body[data-view="visit"]{overscroll-behavior-y:contain} /
 body{background:var(--bg);color:var(--fg);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-size:16px;line-height:1.55;
   padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .my{font-family:"Noto Sans Myanmar","Myanmar Text","Padauk",sans-serif;font-size:max(11px,.8em);color:var(--muted);display:block;font-weight:400}
+.my.myrow{display:block;margin-left:0} .my.myin{display:inline;margin-left:4px} /* 第30任：整句的緬文自己一行；打字內容裡標題的緬文跟在後面 */
 button,input,select,textarea{font:inherit;color:inherit}
 header{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;margin-bottom:12px} /* 0.4.29 董事長：標題、名字置中 */
 h1{font-size:1.25rem;margin:0}
@@ -194,7 +195,7 @@ details.profile summary{font-weight:700;cursor:pointer}
 .fields .row4{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end} /* 0.4.71 地區｜鎮｜村｜GPS（0.4.75 鄉改村、鎮在前）：電腦一排四格、手機 375 寬兩格兩排（140px 實測 375 會變一格一排） */
 #pGps{background:var(--surface,#f6f6f2);color:var(--muted)}
 .price-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;position:relative}
-.price-row .pcw{min-width:0;grid-column:1/-1} .price-row .pcw .pc{margin-top:6px} /* 0.4.89 作物下拉（中文／緬文）＋選「其他」才出現的自填框 */
+.price-row .punit{grid-column:1/-1;margin:-4px 0 0;text-align:right} .price-row .pcw{min-width:0;grid-column:1/-1} .price-row .pcw .pc{margin-top:6px} /* 0.4.89 作物下拉（中文／緬文）＋選「其他」才出現的自填框 */
 .price-row .del{position:absolute;right:6px;top:12px;border:1px solid var(--line);background:var(--surface);border-radius:99px;width:30px;height:30px;cursor:pointer} /* 0.4.92 低4：原本 top:-10px 壓到作物下拉 → 放進框內，作物那行右邊讓位 */
 .price-row .pcw{padding-right:54px} .price-row .pv{grid-column:1/-1} /* 0.4.92 低4：品種提示「品種 မျိုး（可空白）」在 375 寬被截 → 品種自己一整行 */
 .btn2{border:1px solid var(--paddy);background:none;color:var(--paddy);border-radius:10px;padding:10px;font-weight:700;cursor:pointer;width:100%}
@@ -240,7 +241,7 @@ li.plan>span:first-child{flex:1;min-width:0}
 .mine{max-width:760px;margin:0 auto}
 .mstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 6px} /* 0.4.75 六格（五類＋本月拜訪）排 3 欄 2 列 */
 #closeFarmer{width:100%;margin:2px 0 8px} .grow .bar{height:10px} .grow .lab{display:block;overflow-wrap:anywhere} /* 0.4.75 下拉、種植進度條 */
-#growList li.plan{display:flex;gap:8px;align-items:center} #growList li.plan small{overflow-wrap:anywhere}
+#growList li.plan{display:flex;gap:8px;align-items:center} #growList li.plan small{overflow-wrap:anywhere} #growList li.plan>.pill{flex:0 0 auto;max-width:38%;white-space:normal;line-height:1.35;border-radius:12px;padding:3px 9px} #growList li.plan>span:first-child{flex:1 1 auto;min-width:0} /* 第30任：標籤加了緬文太寬，左邊的字被擠成直條 */
 .mstat{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:8px 4px;min-height:64px;cursor:pointer;text-align:center;color:inherit;font:inherit}
 .mstat b{display:block;font-size:1.4rem;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--paddy)}
 .mstat>span{display:block;font-size:.85rem;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere}
@@ -346,7 +347,7 @@ header.homehdr h1{flex:1;min-width:0;font-size:1.1rem;line-height:1.25} header.h
 .progress .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:6px 0} .progress .pgrid .btn2.small{width:100%;margin:0} .progress .pgrid .hphoto{display:block;width:100%;height:120px;object-fit:cover;border-radius:8px} /* 第26任：上次拜訪的照片（一排可放 2～3 張，點開看原圖之前先看小張） */
 .hdricon:disabled{opacity:.35;cursor:default} /* 第26任：↩ 沒有上一頁時變灰 */
 .hdricon[aria-expanded="true"]{background:var(--paddy-soft);border-color:var(--paddy)}
-#hdrWait{flex:none;min-height:44px;font-size:.85rem;padding:2px 10px;line-height:1.2;max-width:9.5em}
+#hdrWait{flex:none;min-height:44px;font-size:.85rem;padding:2px 10px;line-height:1.2;max-width:9.5em} #hdrWait .my{display:block;font-size:.7rem;margin:0}
 #hdrMenu{display:none} header.homehdr.open #hdrMenu{display:flex;position:absolute;top:100%;right:0;z-index:35;flex-direction:column;align-items:stretch;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.18);min-width:min(260px,calc(100vw - 32px))}
 header.homehdr.open #hdrMenu .syncbadge{min-height:44px} header.homehdr.open .hdracts{flex-direction:column}
 #home .htabs{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;background:var(--bg);border-top:1px solid var(--line);padding:0 2px env(safe-area-inset-bottom);box-shadow:0 -2px 10px rgba(0,0,0,.08)}
@@ -373,10 +374,11 @@ label.chk input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none
 label.chk input[type=checkbox]::before{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
 label.chk input[type=checkbox]:checked{background:var(--chili)} label.chk input[type=checkbox]:checked::before{left:27px}
 #dcSignedLab input[type=checkbox]:checked{background:var(--paddy)}
+label.chk>.chktxt{flex:1;min-width:0} /* 第30任：開關右邊的字包成一塊，不然粗體、說明、緬文各佔一欄，窄螢幕擠成直條 */
 label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbox]:focus-visible{outline:3px solid var(--paddy);outline-offset:2px}
 /* 第24任 第六批⑮ */ .again{width:100%;min-height:48px;margin-top:8px;font-weight:700}
 /* 第24任 第六批⑧ */ .quickpunch{margin-bottom:14px} .quickpunch h2{margin-top:0}
-#hp-todo .foldable>.foldhead{cursor:pointer;display:flex;align-items:flex-start;gap:6px;min-height:44px} #hp-todo .foldable>.foldhead::before{content:"▾";flex:none;width:1em;color:var(--paddy)}
+#hp-todo .foldable>.foldhead{cursor:pointer;display:block;position:relative;padding-left:1.3em;min-height:44px} #hp-todo .foldable>.foldhead>.my,#hp-todo .foldable>.foldhead>.sub{display:block;margin-left:0} #hp-todo .foldable>.foldhead::before{content:"▾";position:absolute;left:0;color:var(--paddy)}
 #hp-todo .foldable.folded>.foldhead::before{content:"▸"} #hp-todo .foldable.folded>:not(.foldhead){display:none!important}
 /* 第24任 第六批④ */ .fpick{display:flex;gap:8px;margin-bottom:8px} .fpick input{flex:1} #farmerNewBtn{flex:none;min-height:48px;padding:4px 14px;font-weight:700;border:1.5px solid var(--paddy);color:var(--paddy);background:var(--bg);border-radius:10px} #farmerNewBtn .my{display:block;font-size:.7rem}
 .fhits{list-style:none;margin:0 0 8px;padding:0;border:1px solid var(--line);border-radius:10px;max-height:50vh;overflow:auto} .fhits li+li{border-top:1px solid var(--line)} .fhits button{display:block;width:100%;min-height:48px;text-align:left;background:var(--bg);border:0;padding:8px 12px;cursor:pointer} .fhits .sub{font-size:.85rem} .fhits .none{padding:10px 12px;color:var(--muted)}
@@ -413,7 +415,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <div class="pwrow"><input type="password" id="newPw2" autocomplete="new-password"><button type="button" class="pweye" data-for="newPw2" aria-pressed="false" aria-label="顯示新密碼 စကားဝှက်အသစ် ပြရန်">👁 顯示<span class="my">ပြရန်</span></button></div>
     </div>
     <button type="submit" class="save" id="loginBtn">登入<span class="my">ဝင်မည်</span></button>
-    <p class="sub" id="setupMsg" aria-live="polite">帳號、密碼向主管索取。登入一次後，沒網路也能打卡。／အကောင့်နှင့် စကားဝှက်ကို မန်နေဂျာထံ တောင်းပါ။ တစ်ကြိမ် ဝင်ပြီးလျှင် အင်တာနက်မရှိလည်း မှတ်တမ်းတင်နိုင်သည်။</p>
+    <p class="sub" id="setupMsg" aria-live="polite" style="white-space:pre-line">帳號、密碼向主管索取。登入一次後，沒網路也能打卡。／အကောင့်နှင့် စကားဝှက်ကို မန်နေဂျာထံ တောင်းပါ။ တစ်ကြိမ် ဝင်ပြီးလျှင် အင်တာနက်မရှိလည်း မှတ်တမ်းတင်နိုင်သည်။</p>
   </form>
 </section>
 
@@ -427,7 +429,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <button type="button" class="save" id="feedbackSend">送出<span class="my">ပို့မည်</span></button>
     <button type="button" class="btn2" id="feedbackCancel">取消<span class="my">မလုပ်တော့</span></button>
   </div></div>
-  <header class="homehdr" id="homeHdr"><button type="button" class="hdricon" id="tipIcon" hidden aria-label="加到主畫面的說明 ပင်မစာမျက်နှာသို့ ထည့်နည်း" aria-expanded="false">📱</button><button type="button" class="hdricon" id="navBack" aria-label="回上一頁" title="回上一頁" disabled>↩</button><!-- 第26任 董事長「每一頁都要有返回上一頁，小迴圈標示就好」 --><h1>田間打卡<span class="my">လယ်ကွင်း မှတ်တမ်း</span></h1><button type="button" class="syncbadge wait" id="hdrWait" hidden></button><button type="button" class="hdricon" id="menuBtn" aria-expanded="false" aria-controls="hdrMenu" aria-label="選單：上傳狀態、提供建議、登出 မီနူး - တင်မှု အခြေအနေ၊ အကြံပြုရန်၊ ထွက်ရန်">☰</button><span class="hdr" id="hdrMenu"><button type="button" class="syncbadge" id="syncBadge" hidden></button><span class="sub" id="who"></span><span class="hdracts"><button type="button" id="feedbackBtn">提供建議<span class="my">အကြံပြုရန်</span></button><button type="button" id="logoutBtn">登出<span class="my">ထွက်ရန်</span></button></span></span><!-- 0.5.03 董事長：登出上面加「提供建議」，送到後台「使用者建議」分頁 --><!-- 0.4.75 董事長：登出搬到首頁右上角、看得清楚，按了也通知後台停用這支手機 -->
+  <header class="homehdr" id="homeHdr"><button type="button" class="hdricon" id="tipIcon" hidden aria-label="加到主畫面的說明 ပင်မစာမျက်နှာသို့ ထည့်နည်း" aria-expanded="false">📱</button><button type="button" class="hdricon" id="navBack" aria-label="回上一頁／ယခင်စာမျက်နှာသို့ ပြန်ရန်" title="回上一頁／ယခင်စာမျက်နှာသို့ ပြန်ရန်" disabled>↩</button><!-- 第26任 董事長「每一頁都要有返回上一頁，小迴圈標示就好」 --><h1>田間打卡<span class="my">လယ်ကွင်း မှတ်တမ်း</span></h1><button type="button" class="syncbadge wait" id="hdrWait" hidden></button><button type="button" class="hdricon" id="menuBtn" aria-expanded="false" aria-controls="hdrMenu" aria-label="選單：上傳狀態、提供建議、登出 မီနူး - တင်မှု အခြေအနေ၊ အကြံပြုရန်၊ ထွက်ရန်">☰</button><span class="hdr" id="hdrMenu"><button type="button" class="syncbadge" id="syncBadge" hidden></button><span class="sub" id="who"></span><span class="hdracts"><button type="button" id="feedbackBtn">提供建議<span class="my">အကြံပြုရန်</span></button><button type="button" id="logoutBtn">登出<span class="my">ထွက်ရန်</span></button></span></span><!-- 0.5.03 董事長：登出上面加「提供建議」，送到後台「使用者建議」分頁 --><!-- 0.4.75 董事長：登出搬到首頁右上角、看得清楚，按了也通知後台停用這支手機 -->
     <!-- 0.4.73 董事長「試作報告拿掉」：0.4.69 右上角「分享我的報告／觀看其他業務報告」兩顆入口拿掉 --></header>
   <!-- 第24任 必改第二批②：瀏覽器沒答應長期保存手機資料（storage.persist 被拒或不支援），又有沒上傳的資料 → 提醒快上傳（緬文等譯者，先留空） -->
   <p class="warn" id="storeWarn" role="alert" hidden><span class="zh" id="storeWarnZh"></span><span class="my" data-tr="待譯"></span></p>
@@ -441,7 +443,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <!-- 0.4.26 董事長 2026-11-12：首頁改成上方分頁標籤，一頁不要放太多東西（田間打卡／執行任務清單／指派任務／我的進度） -->
   <nav class="htabs" role="tablist" aria-label="首頁分頁 ပင်မ စာမျက်နှာ">
     <button type="button" role="tab" id="htab-punch" data-htab="punch" aria-selected="true"><span class="zh"><span>田間</span><span>打卡</span></span><span class="my">မှတ်တမ်း</span></button>
-    <button type="button" role="tab" id="htab-todo" data-htab="todo" aria-selected="false"><span class="zh"><span>執行</span><span>任務</span></span><span class="my">လုပ်ရန်</span><b class="tbadge" id="todoBadge" hidden></b></button>
+    <button type="button" role="tab" id="htab-todo" data-htab="todo" aria-selected="false"><span class="zh"><span>執行</span><span>任務</span></span><span class="my">လုပ်ငန်း</span><b class="tbadge" id="todoBadge" hidden></b></button>
     <!-- 0.4.59 董事長截圖：執行任務清單＋指派任務合併；我的進度往前一格；第四格改「種植資料」 -->
     <!-- 0.4.81 董事長：「我的進度」改名「月分工作進度」（緬文待校對；id、data-htab 不變） -->
     <!-- 0.4.91 董事長截圖「分頁列太佔空間」（第11任派）：「執行任務清單」→「執行任務」、「月分工作進度」→「工作進度」（緬文沿用，待校對；id、data-htab 不變）；
@@ -449,7 +451,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <button type="button" role="tab" id="htab-mine" data-htab="mine" aria-selected="false"><span class="zh"><span>歷史</span><span>成就</span></span><span class="my">အောင်မြင်မှု မှတ်တမ်း</span></button><!-- 0.5.04 董事長：「工作進度」改名「歷史成就」（緬文待校對；id、data-htab 不變） -->
     <!-- 0.4.60 董事長截圖：三顆結案按鈕搬到自己的「結案」分頁（我的進度和種植資料中間） -->
     <!-- 0.4.77 董事長截圖：種植資料移到結案前面；0.4.82 董事長：再換回來（結案在前、種植資料最後，等於 0.4.78 之前的順序） -->
-    <button type="button" role="tab" id="htab-close" data-htab="close" aria-selected="false"><span class="zh"><span>結案</span></span><span class="my">ပိတ်သိမ်း</span></button>
+    <button type="button" role="tab" id="htab-close" data-htab="close" aria-selected="false"><span class="zh"><span>結案</span></span><span class="my">စာရင်းပိတ်</span></button>
     <button type="button" role="tab" id="htab-plant" data-htab="plant" aria-selected="false"><span class="zh"><span>種植</span><span>資料</span></span><span class="my">စိုက်ပျိုးမှု</span></button>
   </nav>
 
@@ -464,22 +466,22 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <!-- 0.5.07 董事長截圖：一般／試作／推廣改成真正的下拉選單 → 選單放進各自卡片的框裡（hubwrap），從卡片正下方往下展開、直排、蓋在下面內容上 -->
   <div class="cats">
     <div class="hubwrap">
-    <button type="button" class="cat hub" id="farmerBtn" aria-expanded="false" aria-controls="farmerMenu">農民 ▾<span class="my">လယ်သမား</span><small class="hint">點開選：一般拜訪／試作／推廣<br>ဖွင့်၍ရွေးရန် - ပုံမှန် သွားရောက်မှု／နှိုင်းယှဉ်／မြှင့်တင်ရောင်းချ</small></button>
+    <button type="button" class="cat hub" id="farmerBtn" aria-expanded="false" aria-controls="farmerMenu">農民 ▾<span class="my">လယ်သမား</span><small class="hint">點開選：一般拜訪／試作／推廣<br>ဖွင့်၍ရွေးရန် - ပုံမှန် သွားရောက်မှု／နှိုင်းယှဉ်／စံပြ</small></button>
   <!-- 0.4.32 董事長 2026-11-12：「農民」改成下拉選單：一般拜訪農民／試作農民／推廣農民，選了直接進那一種打卡（結案在打卡畫面上方切換） -->
   <div class="farmermenu hubmenu" id="farmerMenu" role="menu" hidden>
     <button type="button" role="menuitem" data-farmercat="農戶">一般拜訪農民<span class="my">ပုံမှန်သွားရောက် လယ်သမား</span></button>
     <button type="button" role="menuitem" data-farmercat="試作">對照農民<span class="my">နှိုင်းယှဉ် လယ်သမား</span></button>
-    <button type="button" role="menuitem" data-farmercat="推廣">推廣農民<span class="my">မြှင့်တင် လယ်သမား</span></button>
+    <button type="button" role="menuitem" data-farmercat="推廣">推廣農民<span class="my">စံပြ လယ်သမား</span></button>
     <button type="button" role="menuitem" data-newkind="農戶">＋ 新增一般拜訪農民<span class="my">ပုံမှန်သွားရောက် လယ်သမားအသစ် ထည့်ရန်</span></button>
     <button type="button" role="menuitem" data-newkind="試作">＋ 新增對照農民<span class="my">နှိုင်းယှဉ် လယ်သမားအသစ် ထည့်ရန်</span></button>
-    <button type="button" role="menuitem" data-newkind="推廣">＋ 新增推廣農民<span class="my">မြှင့်တင် လယ်သမားအသစ် ထည့်ရန်</span></button>
+    <button type="button" role="menuitem" data-newkind="推廣">＋ 新增推廣農民<span class="my">စံပြ လယ်သမားအသစ် ထည့်ရန်</span></button>
   </div>
   <!-- 0.5.08 董事長：「下拉選單不是這樣，是滑鼠點下去會出現一般農民、試作農民、推廣農民」→ 卡片上蓋一個看不見的標準下拉選單，點卡片就跳出手機／電腦原生的選項清單（上面的 farmerMenu 留著當後備，平常點不到） -->
   <select class="hubsel" id="farmerSel" aria-label="選農民類別 လယ်သမား အမျိုးအစား ရွေးပါ">
     <option value="" selected>— 請選擇 ရွေးပါ —</option>
     <option value="農戶">一般拜訪農民／ပုံမှန်သွားရောက် လယ်သမား</option>
     <option value="試作">對照農民／နှိုင်းယှဉ် လယ်သမား</option>
-    <option value="推廣">推廣農民／မြှင့်တင် လယ်သမား</option>
+    <option value="推廣">推廣農民／စံပြ လယ်သမား</option>
     <!-- 「＋ 新增一般拜訪／對照／推廣農民」三項由 app.js 開機時加進來（第28任 2026-11-20 董事長：新增哪一種直接在這個下拉選）（不寫在這裡）：手機快取混版（新網頁、舊程式）時，舊程式看不到這一項，就不會把它當成類別而出錯（抓BUG第12輪 手機4） -->
   </select>
     </div>
@@ -513,7 +515,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
        標題緬文同一行小字、說明一行小灰字，0 筆的分類合成一行，卡片邊框只留一層（樣式見 .todoboard） -->
   <div class="todoboard">
   <div class="todocol" id="todoLeft">
-  <h2>主管已派發的任務<span class="my">မန်နေဂျာ ပေးထားသော အလုပ်များ</span><span class="sub">誰派、什麼時候派、做完沒；做完打勾／မည်သူပေးသည်၊ မည်သည့်အချိန်ပေးသည်၊ ပြီးမပြီး ကြည့်နိုင်သည်၊ ပြီးလျှင် အမှန်ခြစ်ပါ</span></h2>
+  <h2>主管已派發的任務<span class="my">မန်နေဂျာ ပေးထားသော လုပ်ငန်းများ</span><span class="sub">誰派、什麼時候派、做完沒；做完打勾／မည်သူပေးသည်၊ မည်သည့်အချိန်ပေးသည်၊ ပြီးမပြီး ကြည့်နိုင်သည်၊ ပြီးလျှင် အမှန်ခြစ်ပါ</span></h2>
   <div class="tasksum" id="taskSummary"></div>
   <ul id="taskList"></ul>
   <!-- 0.5.14 客戶「歷史就是已完成的事情，還沒是歷史的就留在執行」：「已開發的客戶」（本月已經新增的）搬到歷史成就（id 不變） -->
@@ -527,7 +529,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <div class="mine">
   <!-- 0.5.13 董事長「還沒做完的都算是執行任務那邊」：我的試作（進行中的試作、推廣）從歷史成就搬過來（id 不變） -->
   <section class="msec" id="mineTrials">
-    <h2>我的試作<span class="my">ကျွန်ုပ်၏ နှိုင်းယှဉ်ကွက်များ</span><span class="sub">進行中的試作、推廣，點一下去拜訪／လုပ်ဆောင်ဆဲ နှိုင်းယှဉ်၊ မြှင့်တင်ရောင်းချမှုများ၊ သွားရောက်ရန် နှိပ်ပါ</span></h2>
+    <h2>我的試作<span class="my">ကျွန်ုပ်၏ နှိုင်းယှဉ်ကွက်များ</span><span class="sub">進行中的試作、推廣，點一下去拜訪／လုပ်ဆောင်ဆဲ နှိုင်းယှဉ်၊ စံပြမှုများ၊ သွားရောက်ရန် နှိပ်ပါ</span></h2>
     <ul id="trialList"></ul>
   </section>
   <section class="msec" id="todoPlanGrow">
@@ -551,7 +553,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <!-- 0.4.75 董事長：五類，按一類下面出現那一類的下拉選單 -->
       <button type="button" data-mtype="一般農民" aria-pressed="true">一般農民<span class="my">ပုံမှန် လယ်သမား</span></button>
       <button type="button" data-mtype="試作農民" aria-pressed="false">對照農民<span class="my">နှိုင်းယှဉ် လယ်သမား</span></button>
-      <button type="button" data-mtype="推廣農民" aria-pressed="false">推廣農民<span class="my">မြှင့်တင် လယ်သမား</span></button>
+      <button type="button" data-mtype="推廣農民" aria-pressed="false">推廣農民<span class="my">စံပြ လယ်သမား</span></button>
       <button type="button" data-mtype="種子商" aria-pressed="false">種子商<span class="my">မျိုးစေ့ဆိုင်</span></button>
       <button type="button" data-mtype="盤商" aria-pressed="false">盤商<span class="my">ကုန်သည်</span></button>
     </div>
@@ -597,24 +599,24 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <!-- 0.4.75 董事長：一般農民、試作農民、推廣農民、種子商、盤商五類＋本月拜訪（3 欄 2 列，375 寬不左右滑） -->
     <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="一般農民"><span>一般農民<span class="my">ပုံမှန် လယ်သမား</span></span><b id="msGen">—</b><small class="cs" id="msGenCs"></small></button>
     <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="試作農民"><span>對照農民<span class="my">နှိုင်းယှဉ် လယ်သမား</span></span><b id="msTrial">—</b><small class="cs" id="msTrialCs"></small></button>
-    <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="推廣農民"><span>推廣農民<span class="my">မြှင့်တင် လယ်သမား</span></span><b id="msPromo">—</b><small class="cs" id="msPromoCs"></small></button>
+    <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="推廣農民"><span>推廣農民<span class="my">စံပြ လယ်သမား</span></span><b id="msPromo">—</b><small class="cs" id="msPromoCs"></small></button>
     <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="種子商"><span>種子商<span class="my">မျိုးစေ့ဆိုင်</span></span><b id="msSeeds">—</b><small class="cs" id="msSeedsCs"></small></button>
     <button type="button" class="mstat" data-jump="mineFarmers" data-mtype="盤商"><span>盤商<span class="my">ကုန်သည်</span></span><b id="msDealers">—</b><small class="cs" id="msDealersCs"></small></button>
-    <button type="button" class="mstat" data-jump="mineMonth"><span>合計<span class="my">စုစုပေါင်း</span></span><b id="msTotal">—</b><small class="cs" id="msTotalCs"></small><small class="cs">總拜訪 <span id="msVisits">—</span> 次</small></button><!-- 0.5.04 董事長看預覽確認：6 格改「立案、失敗（紅字）、成功％、失敗％」，第 6 格合計；總拜訪（同版先做的）放在合計格最下面一行；緬文待校對 -->
+    <button type="button" class="mstat" data-jump="mineMonth"><span>合計<span class="my">စုစုပေါင်း</span></span><b id="msTotal">—</b><small class="cs" id="msTotalCs"></small><small class="cs">總拜訪 <span id="msVisits">—</span> 次<span class="my">စုစုပေါင်း သွားရောက်မှု</span></small></button><!-- 0.5.04 董事長看預覽確認：6 格改「立案、失敗（紅字）、成功％、失敗％」，第 6 格合計；總拜訪（同版先做的）放在合計格最下面一行；緬文待校對 -->
   </div>
 
   <!-- 0.5.04 董事長截圖紅框：「我負責的客戶」（分類＋選擇客戶＋進度卡＋修改種植資料）搬到「執行任務」最底下（id 都不變） -->
 
   <!-- 0.5.13 董事長「歷史成就就保持著做完的，還沒做完的都算是執行任務那邊」：主管派的任務做完的搬來這裡（還沒做完的留在執行任務） -->
   <section class="msec" id="mineDoneTasks">
-    <h2>已完成的任務<span class="my">ပြီးဆုံးသော အလုပ်များ</span><span class="sub">主管派的任務，近 7 天做完的／မန်နေဂျာ ပေးသော အလုပ် (၇ ရက်အတွင်း ပြီးသည်များ)</span></h2>
+    <h2>已完成的任務<span class="my">ပြီးဆုံးသော လုပ်ငန်းများ</span><span class="sub">主管派的任務，近 7 天做完的／မန်နေဂျာ ပေးသော လုပ်ငန်း (၇ ရက်အတွင်း ပြီးသည်များ)</span></h2>
     <ul id="taskDoneList"></ul>
   </section>
   <!-- 0.4.72 董事長：本月新增幾個一般農民、試作農民、推廣農民、盤商、種子商，詳細的要列出來（1號）；0.4.82 改名「已開發的客戶」、五類直接列名字＋編號；
        0.5.14 客戶「歷史就是已完成的事情」→ 從執行任務搬來歷史成就（已經新增完成的客戶），id 不變 -->
   <!-- 第28任 2026-11-19 董事長「已結案農民在田間打卡跟執行任務移除，但要在歷史成就出現這個業務曾經完成的推廣農民」 -->
   <section class="msec" id="mineEnded">
-    <h2>已結案的農民<span class="my">ပိတ်သိမ်းပြီးသော လယ်သမားများ</span></h2>
+    <h2>已結案的農民<span class="my">စာရင်းပိတ်ပြီးသော လယ်သမားများ</span></h2>
     <p class="sub" id="endedHint" aria-live="polite"></p>
     <div id="endedFarmers"></div>
   </section>
@@ -630,7 +632,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <div class="stat"><b id="statVisits">—</b><span class="sub">拜訪次數／သွားရောက်သည့် အကြိမ်</span></div>
       <!-- 0.4.82 董事長截圖：新增客戶、試作兩格要看得出是哪幾位、哪一類 → 後台有明細時整格可點，在兩排卡片下面展開（同時只開一格） -->
       <div class="stat" id="statNewBox"><b id="statNew">—</b><span class="sub">新增客戶／ဖောက်သည်အသစ်</span><small class="statsub" id="statNewSub" hidden></small></div>
-      <div class="stat"><b id="statCust">—</b><span class="sub">拜訪過的客戶／သွားခဲ့သော ဖောက်သည်</span></div>
+      <div class="stat"><b id="statCust">—</b><span class="sub">拜訪過的客戶／သွားရောက်ခဲ့သော ဖောက်သည်</span></div>
       <div class="stat" id="statTrialBox"><b id="statTrials">—</b><span class="sub" id="statTrialsLab">試作 開始／完成<br>နှိုင်းယှဉ် စတင်／ပြီးဆုံး</span></div>
     </div>
     <ul class="nclist" id="statDetail" hidden aria-live="polite"></ul>
@@ -646,22 +648,22 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <!-- 分頁 4 結案（0.4.60 董事長截圖：三顆結案按鈕獨立一個分頁）：選一種進結案畫面，送主管審核 -->
   <div class="hpanel" id="hp-close" role="tabpanel" aria-labelledby="htab-close" hidden>
   <!-- 0.4.60 董事長：結案是一顆按鈕，底下就是農民、盤商、種子行的結案 -->
-  <p class="sub">選一種去結案，送主管審核／ရွေးပြီး ပိတ်သိမ်းပါ (မန်နေဂျာ စစ်ဆေးရန်)</p>
+  <p class="sub">選一種去結案，送主管審核／ရွေးပြီး စာရင်းပိတ်ပါ (မန်နေဂျာ စစ်ဆေးရန်)</p>
   <!-- 0.4.73 董事長：結案改「一般農民、試作農民、推廣農民結案」，盤商結案、種子商結案拿掉；選了農民會列之前的照片、留言、錄音、地址、過往成功失敗 -->
   <div class="farmermenu closepick" id="closePick">
-    <button type="button" data-closecat="結案" data-closegroup="一般農民">一般農民結案<span class="my">ပုံမှန် လယ်သမား ပိတ်သိမ်း</span></button>
-    <button type="button" data-closecat="結案" data-closegroup="試作農民">對照農民結案<span class="my">နှိုင်းယှဉ် လယ်သမား ပိတ်သိမ်း</span></button>
-    <button type="button" data-closecat="結案" data-closegroup="推廣農民">推廣農民結案<span class="my">မြှင့်တင် လယ်သမား ပိတ်သိမ်း</span></button>
+    <button type="button" data-closecat="結案" data-closegroup="一般農民">一般農民結案<span class="my">ပုံမှန် လယ်သမား စာရင်းပိတ်</span></button>
+    <button type="button" data-closecat="結案" data-closegroup="試作農民">對照農民結案<span class="my">နှိုင်းယှဉ် လယ်သမား စာရင်းပိတ်</span></button>
+    <button type="button" data-closecat="結案" data-closegroup="推廣農民">推廣農民結案<span class="my">စံပြ လယ်သမား စာရင်းပိတ်</span></button>
   </div>
   <!-- 0.4.82 董事長截圖：第二排「盤商結案」「種子商結案」（同樣大小）。按了進那一類的拜訪畫面，只列自己負責的店家；
        選了店家、按「有見到」直接走 0.4.76「已簽約」：簽約內容必填，送 closing {outcome:'簽約', note}，主管確認後結案 -->
   <div class="farmermenu closepick" id="closePick2">
-    <button type="button" data-signclose="盤商">盤商結案<span class="my">ကုန်သည် ပိတ်သိမ်း</span></button>
-    <button type="button" data-signclose="種子商">種子商結案<span class="my">မျိုးစေ့ဆိုင် ပိတ်သိမ်း</span></button>
+    <button type="button" data-signclose="盤商">盤商結案<span class="my">ကုန်သည် စာရင်းပိတ်</span></button>
+    <button type="button" data-signclose="種子商">種子商結案<span class="my">မျိုးစေ့ဆိုင် စာရင်းပိတ်</span></button>
   </div>
   <!-- 第29任 2026-11-25 董事長「結案那邊可以新增下拉搜尋，分人、事、時、地、物查過往紀錄」：搜自己負責、已結案的農民，按了到種植資料看完整紀錄 -->
   <section class="msec" id="closeSearch">
-    <h2>查過往紀錄<span class="my">ယခင်မှတ်တမ်းများ ရှာဖွေရန်</span><span class="sub" id="csNoteGm" data-tr="待譯" hidden>全部業務、已結案的農民，按名字看種植紀錄</span><span class="sub" id="csNote">自己負責、已結案的農民，按名字看種植紀錄<span class="my">မိမိတာဝန်ခံ၍ ပိတ်သိမ်းပြီးသော လယ်သမားများ၊ အမည်ကိုနှိပ်၍ စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ပါ</span></span></h2>
+    <h2>查過往紀錄<span class="my">ယခင်မှတ်တမ်းများ ရှာဖွေရန်</span><span class="sub" id="csNoteGm" hidden>全部業務、已結案的農民，按名字看種植紀錄<span class="my">ဝန်ထမ်း အားလုံး၏ စာရင်းပိတ်ပြီးသော လယ်သမားများ၊ အမည်ကို နှိပ်ပြီး စိုက်ပျိုးမှု မှတ်တမ်း ကြည့်ပါ</span></span><span class="sub" id="csNote">自己負責、已結案的農民，按名字看種植紀錄<span class="my">မိမိတာဝန်ခံ၍ စာရင်းပိတ်ပြီးသော လယ်သမားများ၊ အမည်ကိုနှိပ်၍ စိုက်ပျိုးမှုမှတ်တမ်း ကြည့်ပါ</span></span></h2>
     <!-- 董事長同天更正：「不是把人事時地物放進一個下拉，是五個下拉」：人（農民）、事（一般／對照／推廣）、時（年份）、地（地區）、物（作物），一起篩 -->
     <div class="fields">
       <div><label class="lab" for="csWho">人（農民）<span class="my">လူ（လယ်သမား）</span></label><select id="csWho"><option value="">全部 အားလုံး</option></select></div>
@@ -678,15 +680,15 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 
   <!-- 分頁 5 種植資料（0.4.59 董事長：這邊改種植資料）：選自己負責的農民，改作物、種子公司、代碼、面積、種植日期、肥料；直接存，不算一次拜訪 -->
   <div class="hpanel" id="hp-plant" role="tabpanel" aria-labelledby="htab-plant" hidden>
-  <h2>種植資料<span class="my">စိုက်ပျိုးမှု အချက်အလက်</span><span class="sub">結案經主管審核後，在這裡看完整紀錄、產生 Word／မန်နေဂျာ အတည်ပြုပြီးသော ပိတ်သိမ်းမှုများ ဤနေရာတွင် ကြည့်ပြီး Word ထုတ်ပါ</span></h2>
+  <h2>種植資料<span class="my">စိုက်ပျိုးမှု အချက်အလက်</span><span class="sub">結案經主管審核後，在這裡看完整紀錄、產生 Word／မန်နေဂျာ အတည်ပြုပြီးသော စာရင်းပိတ်မှုများ ဤနေရာတွင် ကြည့်ပြီး Word ထုတ်ပါ</span></h2>
   <div class="fields">
-    <div><label class="lab" for="plFarmer">選擇已結案的農民（主管審核通過）<span class="my">ပိတ်သိမ်းပြီး လယ်သမား ရွေးပါ</span></label>
+    <div><label class="lab" for="plFarmer">選擇已結案的農民（主管審核通過）<span class="my">စာရင်းပိတ်ပြီး လယ်သမား ရွေးပါ</span></label>
       <select id="plFarmer"><option value="">— 請選擇 ရွေးပါ —</option></select>
       <!-- 第29任 2026-12-14 客戶「結案的農民種植資料沒出現」：寫清楚這裡列誰、名單有沒有更新成功 -->
       <p class="sub" id="plListHint" aria-live="polite"></p>
-      <p class="sub" id="plScope" data-tr="待譯">主管已經確認結案的農民都在這裡：你自己負責的在上面，其他業務的在下面（只能看，最多列最近 200 位）。</p>
-      <p class="tip" id="plShared" data-tr="待譯" hidden><b>這位是其他業務負責的，只能看。</b>電話、地址、價格、收購客戶和錄音不顯示；字裡的「＊＊＊」就是遮掉的地方。</p>
-      <p class="sub" id="plScopeGm" data-tr="待譯" hidden>全部業務已經確認結案的農民都在這裡。</p></div>
+      <p class="sub" id="plScope">主管已經確認結案的農民都在這裡：你自己負責的在上面，其他業務的在下面（只能看，最多列最近 200 位）。<span class="my">မန်နေဂျာ စာရင်းပိတ် အတည်ပြုပြီးသော လယ်သမားများ အားလုံး ဤနေရာတွင် ရှိပါသည်၊ သင် တာဝန်ခံထားသော လယ်သမားများမှာ အပေါ်တွင် ရှိပြီး အခြား ဝန်ထမ်း တာဝန်ခံထားသော လယ်သမားများမှာ အောက်တွင် ရှိပါသည် (ကြည့်ရန်သာ၊ နောက်ဆုံး 200 ဦးအထိ ပြပါသည်)။</span></p>
+      <p class="tip" id="plShared" hidden><b>這位是其他業務負責的，只能看。</b>電話、地址、價格、收購客戶和錄音不顯示；字裡的「＊＊＊」就是遮掉的地方。<span class="my">ဤလယ်သမားသည် အခြား ဝန်ထမ်း တာဝန်ခံထားသူဖြစ်ပြီး ကြည့်ရန်သာ ဖြစ်ပါသည်။ ဖုန်း၊ လိပ်စာ၊ ဈေးနှုန်း၊ ဝယ်သူ နှင့် အသံသွင်းချက်များကို မပြပါ၊ စာထဲမှ 「＊＊＊」 သည် ဖျောက်ထားသော နေရာဖြစ်ပါသည်။</span></p>
+      <p class="sub" id="plScopeGm" hidden>全部業務已經確認結案的農民都在這裡。<span class="my">ဝန်ထမ်း အားလုံး၏ စာရင်းပိတ် အတည်ပြုပြီးသော လယ်သမားများ အားလုံး ဤနေရာတွင် ရှိပါသည်။</span></p></div>
     <!-- 0.4.61 董事長：選擇農民後下面的資料應該自動載入，不是要填寫的 → 先顯示目前資料（唯讀），按「修改」才變表單 -->
     <div class="progress" id="plCard" hidden aria-live="polite"></div>
     <!-- 0.4.77 董事長「修改種植資料改為生成 WORD 檔」：大按鈕產生 Word（種植資料＋全部拜訪＋照片），修改留成旁邊的小按鈕 -->
@@ -704,11 +706,11 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 
 <!-- 拜訪 -->
 <section id="visit" hidden>
-  <header><button type="button" class="back" id="backBtn" aria-label="回上一頁（首頁）">↩ 首頁 ပင်မ</button><h1 id="visitTitle">試作</h1></header>
+  <header><button type="button" class="back" id="backBtn" aria-label="回上一頁（首頁）／ယခင်စာမျက်နှာသို့ ပြန်ရန် (ပင်မစာမျက်နှာ)">↩ 首頁 ပင်မ</button><h1 id="visitTitle">試作</h1></header>
   <div class="card">
     <!-- 拜訪類別切換：農民＝一般拜訪／試作／推廣，盤商或種子商＝盤商／種子商；首頁少點一層（2026-11-12 董事長同意優化 1） -->
     <div class="catswitch" id="catSwitch" role="group" aria-label="拜訪類別 သွားရောက်မှု အမျိုးအစား"></div>
-    <p class="warn signhint" id="signHint" hidden>簽約結案：選店家 → 按「有見到」→「已簽約」會自動打開 → 寫簽約內容 → 送主管確認<span class="my">စာချုပ် ပိတ်သိမ်း - ဆိုင် ရွေး → 「တွေ့ခဲ့」 နှိပ် → 「စာချုပ်ချုပ်ပြီး」 အလိုအလျောက် ပွင့်မည် → စာချုပ် အကြောင်းအရာ ရေး → မန်နေဂျာ အတည်ပြုရန် ပို့</span></p><!-- 第24任 第六批⑫ -->
+    <p class="warn signhint" id="signHint" hidden>簽約結案：選店家 → 按「有見到」→「已簽約」會自動打開 → 寫簽約內容 → 送主管確認<span class="my">စာချုပ် စာရင်းပိတ် - ဆိုင် ရွေး → 「တွေ့ပြီ」 နှိပ် → 「စာချုပ်ချုပ်ပြီး」 အလိုအလျောက် ပွင့်မည် → စာချုပ် အကြောင်းအရာ ရေး → မန်နေဂျာ အတည်ပြုရန် ပို့</span></p><!-- 第24任 第六批⑫ -->
     <div id="farmerPickBox"><!-- 第28任 2026-11-20：從首頁「＋ 新增○○農民」進來時整塊收起（本來就是新增，不用再選、再找） -->
       <label class="lab" for="farmer" id="farmerLab">選擇農民<span class="my">လယ်သမား ရွေးပါ</span></label>
       <!-- 第24任 第六批④（tomtom 實測：新增藏在下拉選單裡、清單不能搜尋）加搜尋（名字、代碼、村、鎮、地區）＋「＋新增」按鈕。
@@ -740,7 +742,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <summary id="profileTitle">客戶資料／ဖောက်သည် အချက်အလက်</summary>
       <div class="fields">
         <!-- 0.4.82 董事長截圖：結案（審核過）的客戶從下拉消失後，新增時要能「快速帶入舊客戶資料」：只列自己負責、已結案、同類型的；帶基本資料，作物、品種、代碼、種植日期、目前面積、GPS 不帶（新一季重填）；存檔照舊建新客戶 -->
-        <div id="quickFillBox" hidden><label class="lab" for="quickFill">從已結案的舊客戶帶入<span class="my">ပိတ်သိမ်းပြီး ဖောက်သည်ဟောင်းမှ ယူမည်</span></label>
+        <div id="quickFillBox" hidden><label class="lab" for="quickFill">從已結案的舊客戶帶入<span class="my">စာရင်းပိတ်ပြီး ဖောက်သည်ဟောင်းမှ ယူမည်</span></label>
           <select id="quickFill"></select>
           <p class="sub">只帶名字、電話、地區、鎮、村、地址等基本資料；作物、品種、種植日期、目前面積要重填，存檔會建一位新客戶／နာမည်၊ ဖုန်း၊ ဒေသ၊ မြို့နယ်၊ ကျေးရွာ၊ လိပ်စာ အခြေခံ အချက်အလက်သာ ယူမည်။ သီးနှံ၊ မျိုး၊ စိုက်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်၊ သိမ်းလျှင် ဖောက်သည်အသစ် ဖြစ်မည်</p></div>
         <div id="dealerTypeBox"><label class="lab" for="pType">類型<span class="my">အမျိုးအစား</span></label>
@@ -798,7 +800,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         <p class="sub" id="closeTrialNow"></p>
         <select id="cTrialOutcome"><option value="">— 請選 ရွေးပါ —</option><option value="成功">成功／အောင်မြင်</option><option value="失敗">失敗／မအောင်မြင်</option></select>
       </div>
-      <label class="chk" id="cPlantFailLab"><input type="checkbox" id="cPlantFail"> 這次發現<b>種植失敗</b>（要寫原因）<span class="my">စိုက်ပျိုးမှု မအောင်မြင် (အကြောင်းရင်း ဖြည့်ရန်)</span></label>
+      <label class="chk" id="cPlantFailLab"><input type="checkbox" id="cPlantFail"> <span class="chktxt">這次發現<b>種植失敗</b>（要寫原因）<span class="my">စိုက်ပျိုးမှု မအောင်မြင် (အကြောင်းရင်း ဖြည့်ရန်)</span></span></label>
       <div id="closeFailSlot"></div>
       <span class="lab">賣給<span class="my">ရောင်းချသည့်နေရာ</span></span>
       <!-- 0.4.62 董事長截圖：1～5 排成同一列（窄螢幕自動換行），後面加「原因」「進度」 -->
@@ -825,28 +827,28 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
           <div id="mRowsBox"><label class="lab" for="mRows">穗行數（玉米）<span class="my">အစေ့တန်း အရေအတွက် (ပြောင်း)</span></label><input type="number" id="mRows" min="0" step="1" inputmode="numeric" placeholder="例 14／ဥပမာ 14"></div>
           <div><label class="lab" for="mSow">播種日<span class="my">မျိုးစေ့ချသည့်ရက်</span></label><input type="date" id="mSow"></div>
           <div><label class="lab" for="mHarvest">採收日<span class="my">ရိတ်သိမ်းသည့်ရက်</span></label><input type="date" id="mHarvest"></div>
-          <div><label class="lab" for="mDays">生長天數<span class="my">စိုက်ပျိုးရက်</span></label><input type="text" id="mDays" readonly placeholder="自動算／အလိုအလျောက်"></div>
+          <div><label class="lab" for="mDays">生長天數<span class="my">ကြီးထွားရက်</span></label><input type="text" id="mDays" readonly placeholder="自動算／အလိုအလျောက်"></div>
         </div>
       </details>
       <!-- 0.4.74 董事長「要，先填結果」：這位農民有進行中的試作或推廣，結案前要先填結果（成功／失敗；失敗要填失敗紀錄） -->
       <!-- 0.4.75 董事長「『這次發現種植失敗』移到所有農民結案這邊」：一般／試作／推廣農民結案都有；試作結果選失敗時自動勾、鎖住（失敗紀錄只填一次） -->
-      <p class="sub" id="closeHint">只能選自己負責的農民。存檔後這位農民就結案（不再提醒回訪）。<br>ကိုယ်တာဝန်ယူထားသော လယ်သမားသာ ရွေးနိုင်သည်။ သိမ်းပြီးလျှင် ဤလယ်သမား ပိတ်သိမ်းသွားမည် (ပြန်သွားရန် ထပ်မသတိပေးတော့ပါ)။</p>
+      <p class="sub" id="closeHint">只能選自己負責的農民。存檔後這位農民就結案（不再提醒回訪）。<br>ကိုယ်တာဝန်ယူထားသော လယ်သမားသာ ရွေးနိုင်သည်။ သိမ်းပြီးလျှင် ဤလယ်သမား စာရင်းပိတ်သွားမည် (ပြန်သွားရန် ထပ်မံ သတိမပေးတော့ပါ)။</p>
     </div>
 
     <!-- 0.4.75 董事長「盤商跟種子商變成以簽約才結案」：盤商、種子商有見到之後勾「已簽約」→ 打開下面的結案框（只寫簽約內容），送主管確認後結案 -->
-    <label class="chk" id="dcSignedLab" hidden><input type="checkbox" id="dcSigned"> <b>已簽約</b>（送主管確認後結案）<span class="my">စာချုပ်ချုပ်ပြီး (မန်နေဂျာ အတည်ပြုပြီးမှ ပိတ်သိမ်းမည်)</span></label>
-    <p class="sub" id="dcSignLock" hidden>🔒 主管已確認這家的簽約，已經結案，「已簽約」不能再改；這次存檔是一般拜訪。<span class="my">🔒 မန်နေဂျာက ဤဆိုင်၏ စာချုပ်ချုပ်ဆိုမှုကို အတည်ပြုပြီး ပိတ်သိမ်းပြီးဖြစ်၍「စာချုပ်ချုပ်ပြီး」ကို ပြန်ပြင်၍မရတော့ပါ；ယခုသိမ်းဆည်းမှုသည် ပုံမှန် သွားရောက်မှု ဖြစ်ပါသည်။</span></p><!-- 第28任 2026-11-21 董事長「主管確認過後結案就要鎖死，不能再改動」 -->
-    <p class="sub" id="dcSignNote" hidden>這家不是你負責的，只有負責業務能送「已簽約」結案；簽約了請告訴負責業務或主管。<br><span class="my">ဤဆိုင်သည် သင့်တာဝန် မဟုတ်ပါ၊ တာဝန်ခံ ဝန်ထမ်းသာ 「စာချုပ်ချုပ်ပြီး」 ပိတ်သိမ်းမှု ပို့နိုင်သည်။ စာချုပ်ချုပ်ပြီးပါက တာဝန်ခံ ဝန်ထမ်း သို့မဟုတ် မန်နေဂျာကို ပြောပါ။</span></p>
+    <label class="chk" id="dcSignedLab" hidden><input type="checkbox" id="dcSigned"> <span class="chktxt"><b>已簽約</b>（送主管確認後結案）<span class="my">စာချုပ်ချုပ်ပြီး (မန်နေဂျာ အတည်ပြုပြီးမှ စာရင်းပိတ်မည်)</span></span></label>
+    <p class="sub" id="dcSignLock" hidden>🔒 主管已確認這家的簽約，已經結案，「已簽約」不能再改；這次存檔是一般拜訪。<span class="my">🔒 မန်နေဂျာက ဤဆိုင်၏ စာချုပ်ချုပ်ဆိုမှုကို အတည်ပြုပြီး စာရင်းပိတ်ပြီးဖြစ်၍「စာချုပ်ချုပ်ပြီး」ကို ပြန်ပြင်၍မရတော့ပါ；ယခုသိမ်းဆည်းမှုသည် ပုံမှန် သွားရောက်မှု ဖြစ်ပါသည်။</span></p><!-- 第28任 2026-11-21 董事長「主管確認過後結案就要鎖死，不能再改動」 -->
+    <p class="sub" id="dcSignNote" hidden>這家不是你負責的，只有負責業務能送「已簽約」結案；簽約了請告訴負責業務或主管。<br><span class="my">ဤဆိုင်သည် သင့်တာဝန် မဟုတ်ပါ၊ တာဝန်ခံ ဝန်ထမ်းသာ 「စာချုပ်ချုပ်ပြီး」 စာရင်းပိတ်မှု ပို့နိုင်သည်။ စာချုပ်ချုပ်ပြီးပါက တာဝန်ခံ ဝန်ထမ်း သို့မဟုတ် မန်နေဂျာကို ပြောပါ။</span></p>
     <!-- 0.4.42 董事長：盤商、種子商結案＝洽談成功或失敗都送主管審核，主管確認才正式結案 -->
     <div id="dealerCloseBox" class="trial" hidden>
-      <span class="lab">結案（送主管審核）<span class="my">ပိတ်သိမ်း (မန်နေဂျာ စစ်ဆေးရန်)</span></span>
+      <span class="lab">結案（送主管審核）<span class="my">စာရင်းပိတ် (မန်နေဂျာ စစ်ဆေးရန်)</span></span>
       <div id="dcOutcomeRow"><label class="lab" for="dcOutcome">洽談結果（必填）<span class="my">ဆွေးနွေးမှု ရလဒ် (မဖြစ်မနေ)</span></label>
         <select id="dcOutcome"><option value="">— 請選擇 ရွေးပါ —</option><option value="成功">成功（談成合作）／အောင်မြင်</option><option value="失敗">失敗（沒談成）／မအောင်မြင်</option></select></div>
       <div><label class="lab" for="dcNote" id="dcNoteLab">說明（必填）<span class="my">မှတ်ချက် (မဖြစ်မနေ)</span></label>
         <textarea id="dcNote" maxlength="500" placeholder="例：談成，下個月開始進 A 品牌種子／沒談成，老闆只賣自己的品牌&#10;ဥပမာ - သဘောတူပြီ၊ နောက်လ A တံဆိပ် မျိုးစေ့ ယူမည် / မအောင်မြင်၊ ဆိုင်ရှင်က ကိုယ်ပိုင်တံဆိပ်သာ ရောင်းသည်"></textarea></div>
       <!-- 0.5.26（董事長：不能按的時候紅字提示「還沒有填契約內容」）：已簽約、簽約內容空白時顯示 -->
       <p class="sub" id="dcNoteWarn" hidden style="color:var(--chili);font-weight:700">還沒有填簽約內容，填好才能按最下面的「簽約送主管確認」／စာချုပ် အကြောင်းအရာ မဖြည့်ရသေးပါ၊ ဖြည့်ပြီးမှ အောက်ဆုံးရှိ 「စာချုပ် ပို့မည်」 ကို နှိပ်နိုင်သည်</p>
-      <p class="sub" id="dcHint">送出後要等主管確認才算結案；主管退回就照常往來。<br><span class="my">ပို့ပြီးနောက် မန်နေဂျာ အတည်ပြုမှ ပိတ်သိမ်းမည်။ မန်နေဂျာ ပြန်ပို့လျှင် ပုံမှန်အတိုင်း ဆက်ဆံမည်။</span></p><!-- 第8任：字跟著後台「結案要主管確認」設定換（app.js 跟 closeHint 同一處） -->
+      <p class="sub" id="dcHint">送出後要等主管確認才算結案；主管退回就照常往來。<br><span class="my">ပို့ပြီးနောက် မန်နေဂျာ အတည်ပြုမှ စာရင်းပိတ်မည်။ မန်နေဂျာ ပယ်ချလျှင် ပုံမှန်အတိုင်း ဆက်ဆံမည်။</span></p><!-- 第8任：字跟著後台「結案要主管確認」設定換（app.js 跟 closeHint 同一處） -->
     </div>
 
     <!-- 0.4.44 第 3 步：按「有見到」之後才出現拍照、打字、試作、價格（還沒選就不顯示，畫面比較單純） -->
@@ -856,11 +858,11 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <div id="cmpBox" hidden>
       <div class="cmpg" data-g="自己"><h4>① 自己的（我們的種子）<span class="my">ကိုယ်ပိုင်（ကျွန်ုပ်တို့၏ မျိုးစေ့）</span></h4>
         <div class="cmpbtns"><button type="button" class="btn2" data-cmpcam="自己">📷 拍照<span class="my">ဓာတ်ပုံရိုက်</span></button><button type="button" class="btn2" data-cmpalb="自己">🖼 照片上傳<span class="my">ဓာတ်ပုံတင်</span></button><span class="sub" data-cmpn="自己"></span></div>
-        <textarea id="cmpNote1" maxlength="600" placeholder="自己的作物怎麼樣／ကိုယ်ပိုင်သီးနှံ အခြေအနေ" aria-label="自己的紀錄"></textarea></div>
+        <textarea id="cmpNote1" maxlength="600" placeholder="自己的作物怎麼樣／ကိုယ်ပိုင်သီးနှံ အခြေအနေ" aria-label="自己的紀錄／ကိုယ်ပိုင် မှတ်တမ်း"></textarea></div>
       <div class="cmpg" data-g="別家"><h4>② 別間公司<span class="my">အခြားကုမ္ပဏီ</span></h4>
-        <input type="text" id="cmpCo" maxlength="60" placeholder="別間公司的名字／အခြားကုမ္ပဏီ နာမည်" aria-label="別間公司的名字">
+        <input type="text" id="cmpCo" maxlength="60" placeholder="別間公司的名字／အခြားကုမ္ပဏီ နာမည်" aria-label="別間公司的名字／အခြားကုမ္ပဏီ နာမည်">
         <div class="cmpbtns"><button type="button" class="btn2" data-cmpcam="別家">📷 拍照<span class="my">ဓာတ်ပုံရိုက်</span></button><button type="button" class="btn2" data-cmpalb="別家">🖼 照片上傳<span class="my">ဓာတ်ပုံတင်</span></button><span class="sub" data-cmpn="別家"></span></div>
-        <textarea id="cmpNote2" maxlength="600" placeholder="別間公司的作物怎麼樣／အခြားကုမ္ပဏီ သီးနှံ အခြေအနေ" aria-label="別間公司的紀錄"></textarea></div>
+        <textarea id="cmpNote2" maxlength="600" placeholder="別間公司的作物怎麼樣／အခြားကုမ္ပဏီ သီးနှံ အခြေအနေ" aria-label="別間公司的紀錄／အခြားကုမ္ပဏီ မှတ်တမ်း"></textarea></div>
       <!-- 第28任 2026-11-21 董事長「別的作物這邊不需要，可以移除」：原本的「③ 別的作物」（作物名稱、拍照、照片上傳、紀錄）拿掉，只留自己的、別間公司兩組 -->
     </div>
     <div class="two media2" id="mediaRow">
@@ -880,7 +882,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <!-- 0.4.78 董事長「要有前期的發芽、開花、結果、長大、採收、採收後、剖面圖」：農民拜訪有拍照時選這張照片是哪個生長階段（選填，依種植日期自動建議，可改） -->
     <div class="fields" id="stageBox" hidden>
       <label class="lab" for="vStage">生長階段<span class="my">ကြီးထွားမှု အဆင့်</span></label>
-      <select id="vStage"><option value="">— 不選 မရွေး —</option><option value="播種">播種／မျိုးစေ့ချ</option><option value="發芽">發芽／အညှောက်ထွက်</option><option value="長大">長大／ကြီးထွား</option><option value="開花">開花／ပန်းပွင့်</option><option value="結果">結果／အသီးသီး</option><option value="採收">採收／ရိတ်သိမ်း</option><option value="採收後">採收後／ရိတ်သိမ်းပြီး</option><option value="剖面圖">剖面圖／ဖြတ်ပိုင်းပုံ</option></select>
+      <select id="vStage"><option value="">— 不選 မရွေး —</option><option value="播種">播種／မျိုးစေ့ချ</option><option value="發芽">發芽／အညှောက်ထွက်</option><option value="長大">長大／ကြီးထွား</option><option value="開花">開花／ပန်းပွင့်</option><option value="結果">結果／အသီးသီး</option><option value="採收">採收／ရိတ်သိမ်း</option><option value="採收後">採收後／ရိတ်သိမ်းပြီး</option><option value="剖面圖">剖面圖／အတွင်းပိုင်း ခွဲကြည့်ပုံ</option></select>
       <p class="sub" id="stageHint"></p>
       <!-- 0.5.26（客戶：打卡選階段，沒得選就選空白、說明原因）：不選階段時一定要寫原因 -->
       <div id="stageWhyBox" hidden><label class="lab" for="vStageWhy">沒選階段的原因（必填）<span class="my">မရွေးရသည့် အကြောင်းရင်း (မဖြစ်မနေ)</span></label>
@@ -905,12 +907,12 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <div class="two">
         <button type="button" class="btn2" id="trialStartBtn">＋ 開始新的試作<span class="my">နှိုင်းယှဉ်မှု အသစ် စတင်ရန်</span></button>
         <button type="button" class="btn2" id="trialEndBtn">填結果／結束<span class="my">ရလဒ်ဖြည့် / ပြီးဆုံး</span></button>
-        <p class="sub" id="trialEndHint">要結束這件，請到「結案」分頁填結果／ပြီးဆုံးရန် 「ပိတ်သိမ်း」 တွင် ရလဒ်ဖြည့်ပါ</p>
+        <p class="sub" id="trialEndHint">要結束這件，請到「結案」分頁填結果／ပြီးဆုံးရန် 「စာရင်းပိတ်」 တွင် ရလဒ်ဖြည့်ပါ</p>
       </div>
       <div class="fields" id="trialStartForm" hidden>
         <!-- 0.4.89 董事長截圖：試作品項改成下拉＝作物選項（同新增客戶的作物下拉、中文／緬文），最後「其他（自己填）」選了才出現文字框；送出的 item 欄位不變 -->
         <div><label class="lab" for="tItem" id="tItemLab">試作品項（必填）<span class="my">ပစ္စည်းအမည် (မဖြစ်မနေ)</span></label><select id="tItem"><option value="">— 選擇品項 ရွေးပါ —</option></select>
-          <input type="text" id="tItemOther" maxlength="120" hidden placeholder="自己填品項，例：A 肥料 2 號／ကိုယ်တိုင် ဖြည့်ပါ၊ ဥပမာ - A မြေသြဇာ နံပါတ် ၂" aria-label="其他品項（自己填） အခြား ပစ္စည်း (ကိုယ်တိုင် ဖြည့်ပါ)">
+          <input type="text" id="tItemOther" maxlength="120" hidden placeholder="自己填品項，例：A 肥料 2 號／ကိုယ်တိုင် ဖြည့်ပါ၊ ဥပမာ - A မြေဩဇာ နံပါတ် ၂" aria-label="其他品項（自己填） အခြား ပစ္စည်း (ကိုယ်တိုင် ဖြည့်ပါ)">
           <!-- 0534（小助手1號）：新增試作／推廣農民的品項＝上面選的作物，下拉藏起來改顯示這一行 -->
           <p class="sub" id="tItemFixed" hidden></p></div>
         <!-- 0534：客戶「業務推廣看不到推廣的品種」→ 顯示品種（種子公司・品種／代碼），在上面作物那一行改 -->
@@ -922,7 +924,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       </div>
       <div class="fields" id="trialEndForm" hidden>
         <div><label class="lab" for="tOutcome">結果<span class="my">ရလဒ်</span></label>
-          <select id="tOutcome"><option value="成功">成功／အောင်မြင်</option><option value="失敗">失敗／မအောင်မြင်</option><option value="結束">結束（推廣完成，不分成敗）／ပြီးဆုံး (မြှင့်တင်မှု ပြီးဆုံး၊ အောင်မြင်/မအောင်မြင် မခွဲပါ)</option></select></div>
+          <select id="tOutcome"><option value="成功">成功／အောင်မြင်</option><option value="失敗">失敗／မအောင်မြင်</option><option value="結束">結束（推廣完成，不分成敗）／ပြီးဆုံး (စံပြမှု ပြီးဆုံး၊ အောင်မြင်/မအောင်မြင် မခွဲပါ)</option></select></div>
         <div class="row2">
           <div><label class="lab" for="tHeight">株高（公分）<span class="my">အပင်အမြင့် (စင်တီ)</span></label><input type="number" id="tHeight" min="0" step="0.1" inputmode="decimal"></div>
           <div><label class="lab" for="tGrains">穗粒數<span class="my">တစ်နှံပါ အစေ့အရေအတွက်</span></label><input type="number" id="tGrains" min="0" step="1" inputmode="numeric"></div>
@@ -951,28 +953,28 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         </div>
         <div class="fields" id="failBox" hidden>
           <span class="lab" style="color:var(--chili)">失敗紀錄（全部都要填）<span class="my">မအောင်မြင်မှု မှတ်တမ်း (အားလုံး ဖြည့်ရန်)</span></span>
-          <p class="tip" id="failExample">範例 ဥပမာ：天氣 乾旱／溫度 38°C／施肥 尿素每英畝 1 包（播種後 20 天）／水分 缺水，灌溉溝乾了／病蟲害 有，葉子褐色斑點約三成／失敗原因 開花期連續 10 天沒下雨，穗粒很少<br>ရာသီဥတု မိုးခေါင်／အပူချိန် 38°C／ယူရီးယား တစ်ဧက ၁ အိတ်／ရေမလုံ／ရွက်ပေါ် အညိုကွက်／ပန်းပွင့်ချိန် မိုးမရွာ၍ အစေ့နည်း</p>
+          <p class="tip" id="failExample">範例 ဥပမာ：天氣 乾旱／溫度 38°C／施肥 尿素每英畝 1 包（播種後 20 天）／水分 缺水，灌溉溝乾了／病蟲害 有，葉子褐色斑點約三成／失敗原因 開花期連續 10 天沒下雨，穗粒很少<br>ရာသီဥတု မိုးခေါင်／အပူချိန် 38°C／ယူရီးယား တစ်ဧက ၁ အိတ်／ရေမလုံလောက်／ရွက်ပေါ် အညိုကွက်／ပန်းပွင့်ချိန် မိုးမရွာ၍ အစေ့နည်း</p>
           <div class="row2">
             <div><label class="lab" for="fWeather">天氣<span class="my">ရာသီဥတု</span></label>
               <select id="fWeather"><option value="">— 請選 ရွေးပါ —</option><option value="乾旱">乾旱／မိုးခေါင်</option><option value="大雨淹水">大雨淹水／မိုးသည်း ရေကြီး</option><option value="正常">正常／ပုံမှန်</option><option value="其他">其他／အခြား</option></select></div>
             <div><label class="lab" for="fTemp">溫度（°C）<span class="my">အပူချိန် (°C)</span></label><input type="number" id="fTemp" step="any" inputmode="decimal" placeholder="例 38／ဥပမာ 38"></div>
           </div>
-          <div><label class="lab" for="fFert">施肥情況（品項、用量、時間）<span class="my">မြေသြဇာ (အမျိုး၊ ပမာဏ၊ အချိန်)</span></label><input type="text" id="fFert" maxlength="300" placeholder="例：尿素 每英畝 1 包，播種後 20 天／ဥပမာ - ယူရီးယား တစ်ဧက ၁ အိတ်၊ မျိုးချပြီး ရက် ၂၀"></div>
+          <div><label class="lab" for="fFert">施肥情況（品項、用量、時間）<span class="my">မြေဩဇာ (ပစ္စည်း၊ ပမာဏ၊ အချိန်)</span></label><input type="text" id="fFert" maxlength="300" placeholder="例：尿素 每英畝 1 包，播種後 20 天／ဥပမာ - ယူရီးယား တစ်ဧက ၁ အိတ်၊ မျိုးချပြီး ရက် ၂၀"></div>
           <div class="row2">
             <div><label class="lab" for="fWater">水分<span class="my">ရေ</span></label>
-              <select id="fWater"><option value="">—</option><option value="正常">正常／ပုံမှန်</option><option value="缺水">缺水／ရေမလုံ</option><option value="積水">積水／ရေဝပ်</option><option value="其他">其他／အခြား</option></select></div>
+              <select id="fWater"><option value="">—</option><option value="正常">正常／ပုံမှန်</option><option value="缺水">缺水／ရေမလုံလောက်</option><option value="積水">積水／ရေဝပ်</option><option value="其他">其他／အခြား</option></select></div>
             <div><label class="lab" for="fPest">病蟲害<span class="my">ပိုးမွှား / ရောဂါ</span></label>
               <select id="fPest"><option value="">—</option><option value="無">無／မရှိ</option><option value="有">有／ရှိ</option></select></div>
           </div>
           <div><label class="lab" for="fPestNote">病蟲害說明<span class="my">ပိုးမွှား / ရောဂါ အသေးစိတ်</span></label><input type="text" id="fPestNote" maxlength="300" placeholder="例：葉子有褐色斑點，約三成植株／ဥပမာ - အရွက်ပေါ် အညိုကွက် ရှိ၊ အပင် ၃၀% ခန့်"></div>
-          <div><label class="lab" for="fReason">失敗原因<span class="my">မအောင်မြင်ရသည့် အကြောင်းရင်း</span></label><textarea id="fReason" maxlength="1000" placeholder="例：開花期連續 10 天沒下雨，田裡缺水，穗粒很少&#10;ပန်းပွင့်ချိန် ရက် ၁၀ မိုးမရွာ၍ ရေမလုံ၊ အစေ့နည်း"></textarea></div>
+          <div><label class="lab" for="fReason">失敗原因<span class="my">မအောင်မြင်ရသည့် အကြောင်းရင်း</span></label><textarea id="fReason" maxlength="1000" placeholder="例：開花期連續 10 天沒下雨，田裡缺水，穗粒很少&#10;ပန်းပွင့်ချိန် ရက် ၁၀ မိုးမရွာ၍ ရေမလုံလောက်၊ အစေ့နည်း"></textarea></div>
         </div>
       </div>
     </div>
 
     <!-- 0.4.33 董事長：一般拜訪的農民也會種植失敗，要寫原因 → 勾了就用試作那一組失敗欄位（全部必填） -->
     <div id="plantFailBox" class="trial" hidden>
-      <label class="chk"><input type="checkbox" id="plantFail"> 這次發現<b>種植失敗</b>（要寫原因）<span class="my">စိုက်ပျိုးမှု မအောင်မြင် (အကြောင်းရင်း ဖြည့်ရန်)</span></label>
+      <label class="chk"><input type="checkbox" id="plantFail"> <span class="chktxt">這次發現<b>種植失敗</b>（要寫原因）<span class="my">စိုက်ပျိုးမှု မအောင်မြင် (အကြောင်းရင်း ဖြည့်ရန်)</span></span></label>
       <div id="plantFailSlot"></div>
     </div>
 
@@ -990,7 +992,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
     <button type="button" class="save" id="saveBtn" disabled>儲存（自動上傳）<span class="my">သိမ်းမည်</span></button>
     <p class="sub" id="saveHint"></p>
     <!-- 0.4.57 董事長：結案的入口搬到首頁「我的進度」；這顆只在結案畫面出現，按了取消結案回首頁 -->
-    <button type="button" class="btn2 closemode" id="closeModeBtn" hidden>← 取消結案<span class="my">ပိတ်သိမ်းမှု ပယ်ဖျက်</span></button>
+    <button type="button" class="btn2 closemode" id="closeModeBtn" hidden>← 取消結案<span class="my">စာရင်းပိတ်မှု ပယ်ဖျက်</span></button>
   </div>
 </section>
 
@@ -999,17 +1001,18 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 <footer>
   <!-- 0.4.29 董事長 2026-11-12：緬甸網路常擋某些網站主機 → 列出幾個備用網址（不同公司的主機、同一個後台與資料），打不開時換一個 -->
   <details class="mirrors" id="mirrors">
-    <summary>網址打不開時改用這個<small class="sub mirrornote">換網址要重新登入；還沒上傳的資料留在原本的網址，請回原網址送出<span class="my">လိပ်စာပြောင်းလျှင် ပြန်ဝင်ရမည်၊ မတင်ရသေးသော ဒေတာ မူလလိပ်စာတွင် ကျန်နေမည်၊ မူလလိပ်စာသို့ ပြန်ပြီး ပို့ပါ</span></small><span class="my">လိပ်စာ မဖွင့်နိုင်လျှင် ဤလိပ်စာ သုံးပါ</span></summary>
+    <summary>網址打不開時改用這個<small class="sub mirrornote">換網址要重新登入；還沒上傳的資料留在原本的網址，請回原網址送出<span class="my">ဝဘ်လိပ်စာပြောင်းလျှင် ပြန်ဝင်ရမည်၊ မတင်ရသေးသော ဒေတာ မူလဝဘ်လိပ်စာတွင် ကျန်နေမည်၊ မူလဝဘ်လိပ်စာသို့ ပြန်ပြီး ပို့ပါ</span></small><span class="my">ဝဘ်လိပ်စာ မဖွင့်နိုင်လျှင် ဤဝဘ်လိပ်စာ သုံးပါ</span></summary>
     <ul id="mirrorList"></ul>
-    <p class="sub">換網址要重新登入一次；資料、帳號都一樣。還沒上傳的紀錄存在原本的網址裡，網路通了請回原本的網址送出。<span class="my">လိပ်စာပြောင်းလျှင် ပြန်ဝင်ပါ၊ အချက်အလက်နှင့် အကောင့် အတူတူပါပဲ။ မတင်ရသေးသော မှတ်တမ်းများသည် မူလလိပ်စာတွင်သာ ရှိသည်၊ အင်တာနက်ရလျှင် မူလလိပ်စာသို့ ပြန်သွားပြီး တင်ပါ။</span></p>
+    <p class="sub">換網址要重新登入一次；資料、帳號都一樣。還沒上傳的紀錄存在原本的網址裡，網路通了請回原本的網址送出。<span class="my">ဝဘ်လိပ်စာပြောင်းလျှင် ပြန်ဝင်ပါ၊ အချက်အလက်နှင့် အကောင့် အတူတူပါပဲ။ မတင်ရသေးသော မှတ်တမ်းများသည် မူလဝဘ်လိပ်စာတွင်သာ ရှိသည်၊ အင်တာနက်ရလျှင် မူလဝဘ်လိပ်စာသို့ ပြန်သွားပြီး တင်ပါ။</span></p>
     <p class="warn" id="mirrorPending" hidden></p><!-- 0.5.19 A2：這個網址還有沒上傳的，換網址前先傳完 -->
   </details>
   <p><button type="button" class="link" id="unlockBtn" hidden>🔒 解鎖方式（人臉／指紋、九宮格）<span class="my">ဖွင့်နည်း（မျက်နှာ／လက်ဗွေ၊ ပုံစံကွက်）</span></button></p><!-- 第24任 必改第四批 -->
-  <small><span id="testTag">第 2 期測試版 </span><span id="appVer"></span><span id="testTag2">・緬文待校對 မြန်မာစာ ပြန်စစ်ရန်</span></small><!-- 第24任 第六批⑳：正式環境只顯示版本號 -->
+  <small><span id="testTag">第 2 期測試版 အဆင့် 2 စမ်းသပ်ဗားရှင်း </span><span id="appVer"></span><span id="testTag2">・緬文待校對 မြန်မာစာ ပြန်စစ်ရန်</span></small><!-- 第24任 第六批⑳：正式環境只顯示版本號 -->
 </footer>
 <div id="toast" hidden aria-live="polite"></div>
 
 <script src="config.js"></script>
+<script src="words.js"></script><!-- 第30任：固定詞、存檔句子的緬文 -->
 <script src="core.js"></script>
 <script src="unlock.js"></script>
 <script src="voice.js"></script>

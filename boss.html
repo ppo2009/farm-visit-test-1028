@@ -50,15 +50,16 @@ a{color:var(--paddy)}
 section h3{margin:16px 0 8px;font-size:1rem;display:flex;gap:8px;align-items:center}
 section h3>.pill{flex-shrink:0;white-space:nowrap} /* 0.5.18 C5：375 寬「待確認結案 N 筆」原本被擠成一兩個字一行；標籤不縮，說明文字自己換行 */
 section h3>.sub{min-width:0}
+@media (max-width:767px){section h3.longsub{flex-wrap:wrap} section h3.longsub>.sub{flex-basis:100%}} /* 說明很長的標題：手機上說明自己一行，不然「緬文對照」「資料管理」被擠成一個字一行（第30任） */
 /* 0.4.23（2026-11-12 總經理逐頁檢查）：手機寬度總覽頁整頁被撐到 544 點寬、要左右滑。
    原因：清單是 grid，欄寬預設會等於「最寬那筆不能斷行的內容」；照片說明標籤（第1張…｜第2張…｜無定位）原本不准換行，一長就把整欄撐寬。
    修：欄寬固定不超過畫面（minmax(0,1fr)）、每筆可縮；標籤改成能自己換行（短的照樣一整塊不拆開）。 */
 ul.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 ul.list li{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0;overflow-wrap:anywhere}
 ul.list li.hs-late{border-color:var(--chili);color:var(--chili)} /* 0.4.82 快採收待盯：已過預計採收日還沒結案＝紅字 */
-.pill{font-size:.75rem;font-weight:700;padding:1px 9px;border-radius:99px;display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.pill{font-size:.75rem;font-weight:700;padding:1px 9px;border-radius:12px;display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .p-red{background:var(--chili-soft);color:var(--chili)} .p-yel{background:var(--turmeric-soft);color:var(--turmeric)} .p-grn{background:var(--paddy-soft);color:var(--paddy)}
-.p-end{background:var(--line);color:var(--muted);white-space:nowrap;flex:none} /* 已結案：灰底一行，不被擠成直的（第29任 2026-12-14） */
+.p-end{background:var(--line);color:var(--muted);white-space:nowrap;flex:none} .p-end .my{display:block;margin-left:0} /* 已結案：灰底一行，不被擠成直的（第29任 2026-12-14） */
 .goended{margin:0 0 8px;min-height:40px}
 .empty{color:var(--muted)}
 .cal-wrap{overflow-x:auto}
@@ -183,7 +184,7 @@ footer.wrap{margin-top:24px}
 .mirrors ul{list-style:none;padding:0;margin:8px 0}
 .mirrors li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
 .mirrors li a{word-break:break-all}
-.planparts{display:block;font-size:.78rem;margin-top:1px} /* 0.5.15 新增農民目標三類各幾位 */
+.planparts{display:block;font-size:.78rem;margin-top:1px} .planparts .my{display:block;margin-left:0} .taskleft .btn .my{display:block;margin-left:0} /* 0.5.15 新增農民目標三類各幾位 */
 /* ───── 第24任 第七批（主管頁設計版＋升級版） ───── */
 /* 導覽：電腦頂部 7 個；手機（<768px）底部固定 4 個，頂部分頁藏起來 */
 .tab.segonly{display:none}
@@ -285,6 +286,7 @@ input,select,textarea{font-size:16px}
 @media (max-width:599px){.tbl table,.tbl tr,.tbl td,.tbl th{min-width:0!important;max-width:100%} .tbl td{white-space:normal;overflow-wrap:anywhere}} /* 第七批 I：原本表格有最小寬度，卡片化時一起取消 */
 /* 第七批 H：登入框 16px（登入表單原本自己的樣式比較小）；緬文小字、標籤至少 12px */ #loginForm input{font-size:16px} #app .my,#login .my,.pill .my,.tab .my{font-size:max(12px,.75em)} .badge{font-size:12px}
 .my{font-size:max(12px,.75em)!important} /* 第七批 H：所有緬文小字至少 12px（含標題、頁尾） */
+.my.myrow{display:block;margin-left:0} .my.myin{display:inline;margin-left:4px} /* 第30任：整句的緬文自己一行；打字內容裡標題的緬文跟在後面 */
 </style>
 </head>
 <body>
@@ -303,12 +305,12 @@ input,select,textarea{font-size:16px}
     <p class="sub">主管、總經理專用。帳號和密碼請向總經理索取（主管不能自己改密碼）。<br>မန်နေဂျာ / အထွေထွေမန်နေဂျာ သီးသန့်။ အကောင့်နှင့် စကားဝှက်ကို အထွေထွေမန်နေဂျာထံ တောင်းပါ (မန်နေဂျာ ကိုယ်တိုင် စကားဝှက် မပြောင်းနိုင်ပါ)။</p>
     <form id="loginForm" class="lform" autocomplete="on">
       <!-- 第24任 第七批設計版 L：上方永久標籤（不只 placeholder）、輸入框 16px（iPhone 不放大）、👁 顯示密碼 -->
-      <label class="flab" for="acct">帳號</label><input type="text" id="acct" placeholder="帳號" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      <label class="flab" for="pw">密碼</label><div class="pwrow"><input type="password" id="pw" placeholder="密碼" autocomplete="current-password" required><button type="button" class="btn pweye" data-for="pw" aria-pressed="false" aria-label="顯示密碼／စကားဝှက် ပြရန်">👁 顯示／ပြရန်</button></div>
+      <label class="flab" for="acct">帳號<span class="my">အကောင့်</span></label><input type="text" id="acct" placeholder="帳號" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label class="flab" for="pw">密碼<span class="my">စကားဝှက်</span></label><div class="pwrow"><input type="password" id="pw" placeholder="密碼" autocomplete="current-password" required><button type="button" class="btn pweye" data-for="pw" aria-pressed="false" aria-label="顯示密碼／စကားဝှက် ပြရန်">👁 顯示／ပြရန်</button></div>
       <div id="newPwBox" hidden class="lform">
         <span class="sub">第一次登入，請設定你自己的新密碼（至少 6 個字）／ပထမဆုံး ဝင်ခြင်း၊ ကိုယ်ပိုင် စကားဝှက်အသစ် သတ်မှတ်ပါ (အနည်းဆုံး ၆ လုံး)</span>
-        <label class="flab" for="newPw">新密碼</label><div class="pwrow"><input type="password" id="newPw" placeholder="新密碼" autocomplete="new-password"><button type="button" class="btn pweye" data-for="newPw" aria-pressed="false" aria-label="顯示新密碼／စကားဝှက်အသစ် ပြရန်">👁 顯示／ပြရန်</button></div>
-        <label class="flab" for="newPw2">新密碼再輸入一次</label><div class="pwrow"><input type="password" id="newPw2" placeholder="新密碼再輸入一次" autocomplete="new-password"><button type="button" class="btn pweye" data-for="newPw2" aria-pressed="false" aria-label="顯示新密碼／စကားဝှက်အသစ် ပြရန်">👁 顯示／ပြရန်</button></div>
+        <label class="flab" for="newPw">新密碼<span class="my">စကားဝှက်အသစ်</span></label><div class="pwrow"><input type="password" id="newPw" placeholder="新密碼" autocomplete="new-password"><button type="button" class="btn pweye" data-for="newPw" aria-pressed="false" aria-label="顯示新密碼／စကားဝှက်အသစ် ပြရန်">👁 顯示／ပြရန်</button></div>
+        <label class="flab" for="newPw2">新密碼再輸入一次<span class="my">စကားဝှက် အသစ် ထပ်ရိုက်ပါ</span></label><div class="pwrow"><input type="password" id="newPw2" placeholder="新密碼再輸入一次" autocomplete="new-password"><button type="button" class="btn pweye" data-for="newPw2" aria-pressed="false" aria-label="顯示新密碼／စကားဝှက်အသစ် ပြရန်">👁 顯示／ပြရန်</button></div>
       </div>
       <button class="btn primary" type="submit" id="loginBtn">登入</button>
     </form>
@@ -319,7 +321,7 @@ input,select,textarea{font-size:16px}
 <!-- 底部提示條（第29任，人性化 A4）：按完按鈕的結果，不管捲到哪裡都看得到 -->
 <div class="tipbar good" id="tipBar" role="status" hidden>
   <div class="tiptxt"><span id="tipText"></span><span class="my" id="tipMy"></span></div>
-  <button class="btn primary" type="button" id="tipLogin" data-tr="待譯" hidden>重新登入</button>
+  <button class="btn primary" type="button" id="tipLogin" hidden>重新登入<span class="my">ပြန်ဝင်ရန်</span></button>
   <button class="btn" type="button" id="tipClose" hidden>知道了</button>
 </div>
 <div class="wrap" id="app" hidden>
@@ -360,11 +362,12 @@ input,select,textarea{font-size:16px}
 </div>
 
 <!-- 0.4.30 董事長 2026-11-12：主管頁也放備用網址（緬甸網路常擋網站主機；登入畫面和主畫面都看得到） -->
-<footer class="wrap"><details class="mirrors" id="mirrors"><summary>網址打不開時改用這個<span class="my">လိပ်စာ မဖွင့်နိုင်လျှင် ဤလိပ်စာ သုံးပါ</span></summary>
+<footer class="wrap"><details class="mirrors" id="mirrors"><summary>網址打不開時改用這個<span class="my">ဝဘ်လိပ်စာ မဖွင့်နိုင်လျှင် ဤဝဘ်လိပ်စာ သုံးပါ</span></summary>
   <ul id="mirrorList"></ul>
-  <p class="sub">換網址要重新登入一次；資料、帳號都一樣。<br>လိပ်စာပြောင်းလျှင် ပြန်ဝင်ပါ၊ အချက်အလက်နှင့် အကောင့် အတူတူပါပဲ။</p></details></footer>
+  <p class="sub">換網址要重新登入一次；資料、帳號都一樣。<br>ဝဘ်လိပ်စာပြောင်းလျှင် ပြန်ဝင်ပါ၊ အချက်အလက်နှင့် အကောင့် အတူတူပါပဲ။</p></details></footer>
 
 <script src="config.js"></script>
+<script src="words.js"></script><!-- 第30任：固定詞、存檔句子的緬文 -->
 <script src="boss.js"></script>
 </body>
 </html>

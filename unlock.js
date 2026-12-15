@@ -120,7 +120,7 @@
   }
   /** 畫一個 3×3 的九宮格：手指滑過或一顆一顆點都可以；放開（或點滿後按完成）呼叫 done(seq) */
   function grid(box, done) {
-    box.innerHTML = Array.from({ length: 9 }, (_, i) => `<button type="button" class="patdot" data-i="${i}" aria-label="第 ${i + 1} 點"></button>`).join('') + '<button type="button" class="btn patok" data-ok>完成</button>';
+    box.innerHTML = Array.from({ length: 9 }, (_, i) => `<button type="button" class="patdot" data-i="${i}" aria-label="第 ${i + 1} 點／အစက် နံပါတ် ${i + 1}"></button>`).join('') + '<button type="button" class="btn patok" data-ok>完成<span class="my">ပြီးပြီ</span></button>';
     // 兩種畫法：手指一筆滑過（這一筆連到 2 點以上，放開就送出）；一顆一顆點（每點一下算一點，點完按「完成」）。
     // 點的時候只認 pointerdown，click 只給鍵盤用（detail＝0），不然點一下會記兩次、送出後還留一點在下一次（第四批瀏覽器實測前抓到）
     let seq = [], drawing = false, stroke = 0;
@@ -195,7 +195,7 @@
       el('lockMsg').textContent = `圖形不對，還可以試 ${MAX_FAILS - r.fails} 次／ပုံစံ မမှန်ပါ၊ နောက်ထပ် ${MAX_FAILS - r.fails} ကြိမ် စမ်းနိုင်သည်`;
     });
     if (c.method === 'bio') { el('lockBio').onclick = tryBio; tryBio(); }
-    el('lockPw').onclick = () => { if (confirm('要改用帳號密碼重新登入嗎？\n這支手機的解鎖設定會清掉，登入後可以重新設定。沒上傳的資料留在手機裡，登入後會再送出。\nအကောင့်နှင့် စကားဝှက်ဖြင့် ပြန်ဝင်မလား။ ဤဖုန်း၏ သော့ဖွင့် ဆက်တင် ရှင်းသွားမည်၊ ဝင်ပြီးမှ ပြန်သတ်မှတ်နိုင်သည်။ မတင်ရသေးသော ဒေတာ ကျန်နေပြီး ဝင်ပြီးလျှင် ပြန်ပို့ပေးမည်။')) lockout(RELOGIN_MSG); };
+    el('lockPw').onclick = () => { if (confirm('要改用帳號密碼重新登入嗎？\n這支手機的解鎖設定會清掉，登入後可以重新設定。沒上傳的資料留在手機裡，登入後會再送出。\nအကောင့်နှင့် စကားဝှက်ဖြင့် ပြန်ဝင်မလား။ ဤဖုန်း၏ သော့ဖွင့် ဆက်တင် ရှင်းသွားမည်၊ ဝင်ပြီးမှ ပြန်သတ်မှတ်နိုင်သည်။ မတင်ရသေးသော ဒေတာ ကျန်နေပြီး ဝင်ပြီးလျှင် ထပ်ပို့ပေးမည်။')) lockout(RELOGIN_MSG); };
   }
   async function tryBio() {
     el('lockMsg').textContent = '';
@@ -245,7 +245,7 @@
   function lockFailed() {
     const c = load();
     const had = !!(c && (c.method === 'bio' || c.method === 'pattern'));
-    if (had) lockout('解鎖功能出錯，請用帳號密碼重新登入（沒上傳的資料還在手機裡）').catch(() => { /* 回登入頁已盡力；解鎖設定照留，下次打開照樣上鎖 */ });
+    if (had) lockout('解鎖功能出錯，請用帳號密碼重新登入（沒上傳的資料還在手機裡）／သော့ဖွင့်စနစ် ချို့ယွင်းသွားပါသည်၊ အကောင့်နှင့် စကားဝှက်ဖြင့် ပြန်ဝင်ပါ (မတင်ရသေးသော ဒေတာများ ဖုန်းထဲတွင် ရှိနေပါသေးသည်)').catch(() => { /* 回登入頁已盡力；解鎖設定照留，下次打開照樣上鎖 */ });
   }
   async function maybeLock(force) {
     if (force) { try { const now = await H.getConfig(); lockKey = (now && now.deviceKey) || ''; } catch (e) { /* 讀不到：下面讀設定照樣會丟錯 */ } } // 開 App：這個畫面的登入
@@ -295,9 +295,9 @@
     };
     el('setPat').onclick = () => {
       el('setPatBox').hidden = false; let first = null;
-      el('setPatHint').textContent = '畫一個圖形（至少連 4 個點）／ပုံစံတစ်ခု ဆွဲပါ（အနည်းဆုံး ၄ စက် ဆက်ပါ）';
+      el('setPatHint').textContent = '畫一個圖形（至少連 4 個點）／ပုံစံတစ်ခု ဆွဲပါ（အနည်းဆုံး အစက် ၄ စက် ဆက်ပါ）';
       const gr = grid(el('setGrid'), async seq => {
-        if (!validPattern(seq)) { el('setPatHint').textContent = '至少要連 4 個點，請重畫／အနည်းဆုံး ၄ စက် ဆက်ရမည်၊ ပြန်ဆွဲပါ'; return; }
+        if (!validPattern(seq)) { el('setPatHint').textContent = '至少要連 4 個點，請重畫／အနည်းဆုံး အစက် ၄ စက် ဆက်ရမည်၊ ပြန်ဆွဲပါ'; return; }
         if (!first) { first = seq; el('setPatHint').textContent = '再畫一次確認／အတည်ပြုရန် နောက်တစ်ကြိမ် ထပ်ဆွဲပါ'; return; }
         if (first.join() !== seq.join()) { first = null; el('setPatHint').textContent = '兩次不一樣，請重新畫第一次／နှစ်ကြိမ် မတူပါ၊ ပထမအကြိမ်မှ ပြန်စဆွဲပါ'; gr.reset(); return; }
         try {

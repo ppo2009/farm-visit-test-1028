@@ -296,7 +296,7 @@
       const verThenGo = () => {
         if (expectVer === undefined || expectVer === null) { go(); return; }
         readLookupVer(visits, meta, ver => {
-          if (ver !== expectVer) { const e = new Error('結案檢查之後資料剛更新，這次沒有存／ပိတ်သိမ်းမှု စစ်ဆေးပြီးနောက် ဒေတာ အသစ်ပြောင်းသွား၍ ယခု မသိမ်းရသေးပါ'); e.code = 'STALE'; fail(e); return; }
+          if (ver !== expectVer) { const e = new Error('結案檢查之後資料剛更新，這次沒有存／စာရင်းပိတ်မှု စစ်ဆေးပြီးနောက် ဒေတာ အသစ်ပြောင်းသွား၍ ယခု မသိမ်းရသေးပါ'); e.code = 'STALE'; fail(e); return; }
           go();
         }, fail);
       };
@@ -494,7 +494,7 @@
     if (!r || !r.ok) {
       const notProcessed = !!r && ['BUSY', 'BAD_LOGIN', 'BAD_REQUEST', 'BAD_ACTION'].indexOf(r.code) >= 0;
       await clearSending(!notProcessed);
-      return { left: await countLeft(), error: (r && r.message) || '任務打勾還沒送出，稍後自動重送／လုပ်ငန်း အမှန်ခြစ် မပို့ရသေးပါ၊ နောက်မှ အလိုအလျောက် ပြန်ပို့မည်', code: r && r.code };
+      return { left: await countLeft(), error: (r && r.message) || '任務打勾還沒送出，稍後自動重送／လုပ်ငန်း အမှန်ခြစ် မပို့ရသေးပါ၊ နောက်မှ အလိုအလျောက် ထပ်ပို့မည်', code: r && r.code };
     }
     const got = new Set((r.done || []).concat(r.unknown || [])); // unknown：伺服器沒有這個任務，留著也送不出去
     const sentAt = {};
@@ -509,7 +509,7 @@
     if (Array.isArray(r.tasks) && await sameLogin(cfg.deviceKey)) await Store.setMetaIfRev('tasks', r.tasks, revBefore);
     // 伺服器回成功、卻沒確認其中幾筆（或這次沒送完）：要回錯誤，背景同步才會再試（GPT-6.1 R7-04：原本 error 是空的，卡著沒人重送）
     const miss = sent.filter(s => !got.has(s.id)).length;
-    const error = miss ? `有 ${miss} 個任務打勾伺服器沒確認，稍後自動重送／လုပ်ငန်း အမှန်ခြစ် ${miss} ခု ဆာဗာမှ အတည်မပြုရသေးပါ၊ နောက်မှ အလိုအလျောက် ပြန်ပို့မည်` : skipped ? `還有 ${skipped}`
+    const error = miss ? `有 ${miss} 個任務打勾伺服器沒確認，稍後自動重送／လုပ်ငန်း အမှန်ခြစ် ${miss} ခု ဆာဗာမှ အတည်မပြုရသေးပါ၊ နောက်မှ အလိုအလျောက် ထပ်ပို့မည်` : skipped ? `還有 ${skipped}`
       + ` 個任務打勾沒送，稍後自動送／မပို့ရသေးသော လုပ်ငန်း အမှန်ခြစ် ${skipped} ခု ကျန်သေးသည်၊ နောက်မှ အလိုအလျောက် ပို့မည်` : '';
     return { left: await countLeft(), error, ticksSent: sent.length - miss }; // 抓BUG第4輪 手機組1：這次後台確認了幾個打勾（syncNow 自動那次要看）
   }
@@ -550,7 +550,7 @@
   const NEXT_TRY_MAX_MS = 30 * 60000; // 0.4.87 中2：失敗重試最多排 30 分鐘後（下面 Math.min(30, …) 分鐘），超過就是時間被調過
   const READ_FAIL_MAX = 3; // 0.4.87 中1：同一筆讀檔連續失敗幾次後，先把讀得到的送出去
   const LOGIN_LOST_MSG = '登入已失效，回首頁重新登入後會自動補傳／ဝင်ရောက်မှု သက်တမ်းကုန်၊ ပင်မစာမျက်နှာသို့ ပြန်သွားပြီး ပြန်ဝင်လျှင် အလိုအလျောက် တင်ပေးမည်'; // 0.4.91 中4
-  const LOGIN_LOST_TAIL = '。沒上傳的資料還在手機裡，重新登入後會自動補傳。／ပြန်ဝင်ပြီးလျှင် ကျန်သော မှတ်တမ်း တင်မည်။'; // 0.5.19 A1：跟 app.js syncNow 給 onLoginExpired 的字一樣
+  const LOGIN_LOST_TAIL = '。沒上傳的資料還在手機裡，重新登入後會自動補傳。／မတင်ရသေးသော အချက်အလက်များ ဖုန်းထဲတွင် ရှိနေပါသေးသည်၊ ပြန်ဝင်ပြီးပါက အလိုအလျောက် ဆက်တင်ပေးပါမည်။'; // 0.5.19 A1：跟 app.js syncNow 給 onLoginExpired 的字一樣
   /** 0.5.19 A1（第18任抓BUG）：確認是同一把金鑰登入失效 → 記在手機裡（loginLost），這一輪停下；背景程式之後看到就不再用這把金鑰整包重送照片錄音（原本只有網頁打開時才記） */
   async function noteLoginLost(cfg, msg) { await Store.setMeta('loginLost', { key: cfg.deviceKey, msg: (msg || '登入已失效／ဝင်ရောက်မှု သက်တမ်းကုန်ပြီ') + LOGIN_LOST_TAIL }); }
   const SYNC_WARN = '同步資料寫回手機失敗（可能空間不足），稍後再同步／စင့်ခ်ဒေတာ ဖုန်းထဲ ပြန်သိမ်းမရပါ (နေရာ မလောက်ခြင်း ဖြစ်နိုင်)၊ နောက်မှ ထပ်စင့်ခ်လုပ်မည်'; // R12-01／R13-01
@@ -792,9 +792,9 @@
       // 0.4.91 低4：後台回 missingCustomer（客戶被刪，結案、試作沒收）→ 記下來，清單那一筆標出來
       if (data.missingCustomer) x.missingCustomer = true;
       // 0.5.16 第1輪：後台說結案沒收（不是負責業務、已有一筆等主管確認…）→ 記下原因，清單那一筆標出來
-      if (data.closingDropped) x.closingDropped = String(data.closingDropped).slice(0, 200);
+      if (data.closingDropped) x.closingDropped = String(data.closingDropped).slice(0, 500);
       // 0.5.19 B1：後台說試作開始／結束沒收（不是負責業務、試作編號對不上）→ 記下原因，清單那一筆標出來
-      if (data.trialDropped) x.trialDropped = String(data.trialDropped).slice(0, 200);
+      if (data.trialDropped) x.trialDropped = String(data.trialDropped).slice(0, 500);
       delete x.nextTry;
       return x;
     });
