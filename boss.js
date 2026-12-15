@@ -143,6 +143,8 @@
         data = { ok: false, code: 'BAD_RESPONSE', message: '伺服器回應異常（狀態 ' + res.status + '），不是網路問題；請稍後再試，一直出現請看錯誤紀錄或告訴總經理' };
       }
     } catch (e) {
+      // 登出或換人之後才斷線：也當成上一個人的回應丟掉，不然上一位的失敗訊息會跳到下一位的畫面（第29任，人性化 A9）
+      if (payload.action !== 'login' && state.key !== sentKey) return new Promise(() => {});
       if (timedOut) { const t = new Error('逾時'); t.timeout = true; throw t; }
       throw e;
     } finally { if (timer) clearTimeout(timer); }
@@ -150,6 +152,486 @@
     // （自行審查 S7：原本會把上一位的匯報清單蓋到新的人畫面上，或登出後 state.data 是 null 而出錯）
     if (payload.action !== 'login' && state.key !== sentKey) return new Promise(() => {});
     return data;
+  }
+
+  /* ───── 底部提示條（第29任，人性化 A4）─────
+     按完按鈕的結果原本只寫在頁面上方或表單旁邊那一行，捲到下面按的時候看不到，以為沒反應、又按一次。
+     現在同一句話也顯示在畫面最下面：成功是綠字，4 秒後自己消失；失敗是紅字，留到按「知道了」或按下一顆按鈕 */
+  const TIP_OK_MS = 4000;
+  let tipTimer = null;
+  let tipRoom = 0; // 紅字在的時候，頁面最下面多留的空間（px）
+  let formWarn = null; // 「還沒填好」那種紅字：{ line, why }，照著改了就收起來
+  let fixedWarn = ''; // 已經照著改好的那一句：匯報頁重畫時不再寫
+  const isBadText = text => String(text || '').indexOf('⚠') === 0;
+  /** 頁面上那一行訊息的樣式：失敗（⚠ 開頭）用紅字 */
+  const msgClass = text => (isBadText(text) ? 'sub err' : 'sub');
+  /** opts：bad＝失敗（沒給就看句子是不是 ⚠ 開頭）、my＝另外給的緬文、relogin＝旁邊放「重新登入」按鈕、
+     again＝剛才按的那顆（失敗要再按一次的）、或還沒填好的那一格，被提示條蓋住時捲到看得見 */
+  function showTip(text, opts) {
+    const tip = $('tipBar'), want = opts || {};
+    formWarn = null;
+    if (asksReload(text)) state.askedSeq = state.loadSeq;
+    if (!tip || !$('tipText')) return;
+    hideTip();
+    if (!text) return;
+    const bad = want.bad == null ? isBadText(text) : !!want.bad;
+    $('tipText').textContent = text;
+    $('tipMy').textContent = want.my || '';
+    $('tipLogin').hidden = !want.relogin;
+    $('tipClose').hidden = !bad;
+    tip.className = 'tipbar ' + (bad ? 'bad' : 'good');
+    tip.setAttribute('role', bad ? 'alert' : 'status');
+    tip.hidden = false;
+    placeTip();
+    if (!bad) { tipTimer = setTimeout(hideTip, TIP_OK_MS); return; }
+    if (!tip.getBoundingClientRect) return; // 本機測試的假畫面量不了位置
+    makeTipRoom();
+    showAgain(want.again);
+  }
+  function hideTip() {
+    clearTimeout(tipTimer);
+    tipTimer = null;
+    if (!$('tipBar')) return;
+    $('tipBar').hidden = true;
+    freeTipRoom();
+  }
+  /** 紅字會一直留著 → 頁面最下面多留空間，被它蓋到的東西捲得上來 */
+  function makeTipRoom() {
+    const app = $('app'), css = window.getComputedStyle ? window.getComputedStyle(app) : {};
+    const usual = parseFloat(css.paddingBottom) - tipRoom;
+    const extra = Math.round(window.innerHeight - $('tipBar').getBoundingClientRect().top + 8 - usual);
+    if (!(extra > tipRoom)) return;
+    tipRoom = extra;
+    app.style.paddingBottom = usual + extra + 'px';
+  }
+  /** 紅字收起來以後把多留的空間拿掉。捲在最下面時先不拿：頁面一變短，瀏覽器會把整頁往下推，手指底下的按鈕就跑掉
+     → 等捲上去，或換到別頁（newPage）再拿 */
+  function freeTipRoom(newPage) {
+    if (!tipRoom || !$('tipBar').hidden) return;
+    const lowest = document.documentElement.scrollHeight - tipRoom - window.innerHeight; // 拿掉以後最多捲到哪裡
+    if (!newPage && window.scrollY > Math.max(0, lowest)) return;
+    $('app').style.paddingBottom = '';
+    tipRoom = 0;
+  }
+  /** 紅字叫人「再按一次」，那顆卻被紅字蓋住、或跑到畫面外 → 捲到提示條上面。整頁重畫過，用 buttonKey 找新的那一顆 */
+  function showAgain(pressed) {
+    if (!pressed || !window.scrollBy) return;
+    const key = buttonKey(pressed);
+    const btn = Array.from($('panel').querySelectorAll('button,input,select,textarea')).find(one => buttonKey(one) === key);
+    if (!btn) return;
+    const box = btn.getBoundingClientRect(), floor = $('tipBar').getBoundingClientRect().top - 8;
+    if (!box.height) return; // 收在沒打開的框裡
+    if (box.bottom > floor) window.scrollBy(0, box.bottom - floor);
+    else if (box.top < 0) window.scrollBy(0, box.top - 8);
+  }
+  /** 表單還沒填好、不能送出：那一行寫紅字，底部提示條也寫；照著選人、打字以後兩邊一起收起來（dropFormWarn）。
+     field＝要填的那一格：游標放進去，被提示條蓋住就捲上來 */
+  function warnForm(line, why, field) {
+    if (line) {
+      line.textContent = why;
+      line.className = 'sub err';
+    }
+    if (field) field.focus({ preventScroll: true });
+    showTip(why, { bad: true, again: field });
+    formWarn = { line, why };
+  }
+  function dropFormWarn() {
+    if (!formWarn) return;
+    const { line, why } = formWarn;
+    hideTip();
+    formWarn = null;
+    fixedWarn = why;
+    if (!line) return;
+    line.textContent = '';
+    line.className = 'sub';
+  }
+  /** 這句話叫人按「重新整理」看結果：重新讀到資料以後就過時了，要清掉，不然照做了紅字還在，會一直按 */
+  const asksReload = text => String(text || '').indexOf('「重新整理」') >= 0;
+  const RELOADED = '已重新讀取，請看下面的清單';
+  /** 任務頁、帳號頁：seq＝這次讀取的編號；那句話出現之前就發出去的讀取不算 */
+  function dropReloadMsgs(seq) {
+    if (seq <= (state.askedSeq || 0)) return;
+    const onPage = { tasks: state.taskMsg, accounts: state.acctMsg }[state.tab];
+    ['taskMsg', 'acctMsg'].forEach(name => { if (asksReload(state[name])) state[name] = ''; });
+    if (asksReload(onPage)) showTip(RELOADED);
+  }
+  /** 提示條要放多高：審核卡開著就放在它最下面那排按鈕上面，手機放在底部導覽上面，都沒有就照樣式表 */
+  function placeTip() {
+    const tip = $('tipBar');
+    if (!tip || tip.hidden || !tip.style) return;
+    const below = document.querySelector('.review>.rbtns') || $('bnav');
+    const box = below && below.getBoundingClientRect ? below.getBoundingClientRect() : null;
+    tip.style.bottom = box && box.height ? Math.round(window.innerHeight - box.top + 8) + 'px' : '';
+  }
+  function bindTip() {
+    if ($('tipClose')) $('tipClose').addEventListener('click', hideTip);
+    if ($('tipLogin')) $('tipLogin').addEventListener('click', relogin);
+    if (typeof document.addEventListener !== 'function') return; // 本機測試的假畫面沒有
+    // 失敗的紅字留到下一次操作：按了別的按鈕、連結、勾選就收起來。
+    //   在事件一開始（捕捉階段）就收，那顆按鈕自己要說的新訊息才不會跟著被收掉
+    document.addEventListener('click', ev => {
+      const hit = ev.target.closest ? ev.target.closest('button,a,summary,input[type=checkbox]') : null;
+      if (hit && !hit.closest('#tipBar')) hideTip();
+    }, true);
+    ['input', 'change'].forEach(type => document.addEventListener(type, dropFormWarn, true));
+    window.addEventListener('resize', placeTip);
+    window.addEventListener('scroll', () => freeTipRoom(), { passive: true });
+    window.addEventListener('storage', ev => { if (ev.key && ev.key === draftKey()) keepMineAgain(); }); // 別的分頁動到暫存才會觸發
+  }
+
+  /* ───── 按下去要有反應（第29任，人性化 A5）─────
+     等後台回來的時候，按鈕停用、中文字換成「正在…」；成功、失敗、丟例外都一定還原。只換中文那一段，緬文小字不動。
+     等的時候整頁可能重畫（換分頁再回來、別的資料讀完），新畫出來的同一顆按鈕又能按 → 記在 busyWork，render 最後補上。
+     還原時只動「字還是正在…」的按鈕，重畫過、字已經不一樣的不寫回舊字 */
+  const busyWork = new Map(); // 哪一顆按鈕 → { text, painted: [{ btn, node, old }] }
+  const buttonKey = btn => (btn.id || '') + '|' + JSON.stringify(btn.dataset || {});
+  const firstTextNode = btn => Array.from(btn.childNodes || []).find(node => node.nodeType === 3 && node.nodeValue.trim()) || null;
+  function paintBusy(btn, work) {
+    const node = firstTextNode(btn), size = btn.getBoundingClientRect ? btn.getBoundingClientRect() : {};
+    work.painted.push({ btn, node, old: node ? node.nodeValue : '' });
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    if (node) node.nodeValue = work.text;
+    keepSize(btn, size);
+  }
+  /** 「正在…」比原本的字長：按鈕照原本的大小，不然窄螢幕會把它擠到下一行、整頁往下跳。放不下就用小一點的字（boss.html 的 .tight） */
+  function keepSize(btn, size) {
+    if (!(size.width > 0)) return; // 收在沒打開的框裡、本機測試的假畫面
+    btn.style.width = size.width + 'px';
+    btn.style.minHeight = size.height + 'px';
+    btn.classList.toggle('tight', btn.scrollWidth > btn.clientWidth || btn.offsetHeight > size.height + 1);
+  }
+  function freeSize(btn) {
+    if (!btn.style || !btn.classList) return;
+    btn.style.width = '';
+    btn.style.minHeight = '';
+    btn.classList.remove('tight');
+  }
+  function unpaintBusy(work) {
+    work.painted.forEach(({ btn, node, old }) => {
+      btn.disabled = false;
+      btn.setAttribute('aria-busy', 'false');
+      if (node && node.nodeValue === work.text) node.nodeValue = old;
+      freeSize(btn);
+    });
+  }
+  async function withBusy(btn, text, run) {
+    const key = buttonKey(btn), work = { text, painted: [] };
+    busyWork.set(key, work);
+    paintBusy(btn, work);
+    try { return await run(); } finally {
+      if (busyWork.get(key) === work) busyWork.delete(key);
+      unpaintBusy(work);
+    }
+  }
+  /** 整頁重畫後：還在等後台的按鈕，新畫出來的那一顆也要停用、寫「正在…」 */
+  function repaintBusy() {
+    if (!busyWork.size) return;
+    $('panel').querySelectorAll('button').forEach(btn => {
+      const work = busyWork.get(buttonKey(btn));
+      if (work && !work.painted.some(done => done.btn === btn)) paintBusy(btn, work);
+    });
+  }
+
+  /* ───── 打到一半的字（第29任，人性化 A9；第30任改成「一份一格」）─────
+     匯報、回覆、任務內容打到一半，重新整理、登入過期、登出再登入，字都不見 → 照帳號記在這台裝置，同一個帳號回來就放回去。
+     規則四條：
+     1 一份一格，用「送出代號」認。接著打就把自己上一格換成新的；別的分頁打的是別格，誰也蓋不到誰。
+     2 送到了、或按「不派這條了」的代號記進 done：哪個分頁都不再存、也不再放回來。
+     3 打開或登入時放回最新的那一份。放回來、這頁沒再改過的不重存：別頁可能接著打了更多，也可能已經清掉。
+     4 每個帳號一把鑰匙，換人登入看不到別人的字；超過 7 天沒再存的刪掉。
+     送出代號同時給後台認：斷線後再送、或兩個分頁各送一次，後台知道是同一份，不會變兩份。
+     例：甲頁打好匯報沒送，乙頁把它放回來、送出。甲頁登出時看到代號在 done，就不會把送過的又存回去。 */
+  const DRAFT_PREFIX = 'farm-boss-draft-';
+  const DRAFT_KEEP_MS = 7 * 86400000;
+  const draftAccount = () => String((state.data && state.data.account) || '').toLowerCase();
+  const draftKey = () => (draftAccount() ? DRAFT_PREFIX + draftAccount() : '');
+  const draftFresh = at => Date.now() - Number(at) < DRAFT_KEEP_MS;
+  const draftRid = draft => draft.rid || draft.sent.rid; // 回覆的代號放在 sent 裡
+  /** 這個帳號存在這台裝置的：{ list: [{ part 哪一段, rid 送出代號, at 幾點存的（算 7 天）, typedAt 幾點打的（排先後）, draft 內容 }], done: { 送出代號: 幾點送到 } } */
+  function readDrafts(key) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { /* 無痕模式、內容壞掉：當成沒有 */ }
+    const list = (Array.isArray(saved.list) ? saved.list : []).filter(one => one && one.part && one.rid && one.draft);
+    return { list, done: Object.assign({}, saved.done) };
+  }
+  /** 存回去，順便拿掉過期的、送到了的。存得進去回 true（無痕模式、空間滿了回 false，頁面照常用） */
+  function writeDrafts(key, { list, done }) {
+    const doneNow = Object.fromEntries(Object.entries(done).filter(([, at]) => draftFresh(at)));
+    const left = list.filter(one => draftFresh(one.at) && !doneNow[one.rid]);
+    try {
+      if (left.length || Object.keys(doneNow).length) localStorage.setItem(key, JSON.stringify({ list: left, done: doneNow }));
+      else localStorage.removeItem(key);
+      return true;
+    } catch (e) { return false; }
+  }
+  /** 這一段，這個分頁手上是哪一份：rid 代號、typedAt 幾點打的、typed 這頁打過沒有（放回來沒再改的是 false）、from 放回來時的內容 */
+  const NO_DRAFT = { rid: '', typedAt: 0, typed: false, from: null };
+  const myDraft = part => (state.draftMine || {})[part] || NO_DRAFT;
+  function setMyDraft(part, mine) {
+    state.draftMine = Object.assign({}, state.draftMine, { [part]: Object.assign({}, myDraft(part), mine) });
+  }
+  /** 記下這頁打的一份；draft 給 null 就是清掉自己那一格（別頁的不動） */
+  function keepDraft(part, draft, typedAt = Date.now()) {
+    const key = draftKey(), before = myDraft(part).rid;
+    if (!key) return false;
+    if (!draft && !before) return true;
+    const saved = readDrafts(key), rid = draft ? draftRid(draft) : '';
+    saved.list = saved.list.filter(one => one.part !== part || (one.rid !== before && one.rid !== rid));
+    if (draft) saved.list.push({ part, rid, at: Date.now(), typedAt, draft });
+    setMyDraft(part, draft ? { rid, typedAt, typed: true } : NO_DRAFT);
+    if (!draft && state.draftBack) delete state.draftBack[part]; // 送出或清空了：「已經放回來了」那行也拿掉
+    return writeDrafts(key, saved);
+  }
+  /** 第一份是接著第二份打的：派給誰、哪位農民一樣，開頭的字也一樣 */
+  const goesOn = (one, before) => hasText(before.text) && one.staff === before.staff && one.cid === before.cid
+    && String(one.text || '').trim().startsWith(String(before.text).trim());
+  /**
+   * 這一份送到了、或不派了。它的前半份（這頁放回來時的、別頁還開著的）一起算送過，不然整份送完，半份又冒出來。
+   * 不算的兩種：按過送出還不知道結果的（要留著讓人確認）、這頁手上現在這一份（等的時候已經在打下一條，剛好是前半也不能丟）
+   */
+  function finishDraft(part, sent) {
+    const key = draftKey(), mine = myDraft(part);
+    if (!key) return;
+    const saved = readDrafts(key);
+    const others = saved.list.filter(one => one.part === part && one.rid !== mine.rid && !unsureDraft(one.draft)).map(one => one.draft);
+    const halves = others.concat(mine.from || []).filter(draft => goesOn(sent, draft));
+    [sent].concat(halves).forEach(draft => { saved.done[draftRid(draft)] = Date.now(); });
+    writeDrafts(key, saved);
+  }
+  const hasText = text => !!String(text || '').trim();
+  /**
+   * 送出代號：後台靠它認出「同一份又送一次」。box 記著 rid（代號）、ridKey（這個代號是哪個內容的）、asked（按過送出、還不知道結果的那一次）。
+   * 內容沒變就用同一個；改了換新的；改回送出過的內容就用回那一次的
+   */
+  function stampRid(box, content) {
+    const known = [box.asked, box].find(one => one && one.rid && one.ridKey === content);
+    Object.assign(box, { rid: known ? known.rid : newRid(), ridKey: content });
+  }
+  const markAsked = box => { box.asked = { rid: box.rid, ridKey: box.ridKey }; };
+  /**
+   * 這份匯報還沒按送出，送出時要用的代號：字一樣就同一個、改了字換新的（brief.next）。
+   * 打字時就先給，另一個分頁放回同一份時才會是同一個；按過送出、還不知道結果的用 brief.rid
+   */
+  function nextBriefRid(brief, text) {
+    const box = brief.next || (brief.next = {});
+    stampRid(box, text);
+    return box.rid;
+  }
+  /** 匯報要記的內容，沒字回 null */
+  function briefDraft() {
+    const brief = state.bf || {};
+    if (!hasText(brief.sentText) && !hasText(brief.text)) return null;
+    return { text: brief.text, rid: brief.rid || nextBriefRid(brief, brief.text.trim()), sentText: brief.sentText };
+  }
+  const keepBriefDraft = () => keepDraft('brief', briefDraft());
+  /** 這則回覆的送出代號那一格 */
+  function replyBox(id) {
+    const boxes = state.replyRid || (state.replyRid = {});
+    return boxes[id] || (boxes[id] = {});
+  }
+  function replyDraftOf(id) {
+    const text = (state.replyDraft || {})[id];
+    if (!hasText(text)) return null;
+    stampRid(replyBox(id), text.trim());
+    return { text, sent: replyBox(id) };
+  }
+  const keepReplyDraft = id => keepDraft('reply:' + id, replyDraftOf(id));
+  /** 任務頁有沒有自己打、還沒送出的字。「派任務追問」帶進來的句子（preset）一個字都沒改就不算；
+     按過送出、還沒確認有沒有派到的（asked）要算，不然重新整理後再派會變兩條 */
+  function hasOwnTask() {
+    const task = state.tf || {};
+    return hasText(task.text) && (task.text !== task.preset || !!task.asked);
+  }
+  /** 派給誰、哪位農民、寫什麼都一樣，才算同一條任務 */
+  const taskContent = task => [task.staff, task.cid, String(task.text).trim()].join('|');
+  function taskDraft() {
+    if (!hasOwnTask()) return null;
+    stampRid(state.tf, taskContent(state.tf));
+    return Object.assign({}, state.tf);
+  }
+  const keepTaskDraft = () => keepDraft('task', taskDraft());
+  /* 沒派出去、但框裡已經在打下一條的任務：另外記在 state.taskLeft，列在表單上面，按「再派一次」用原本的送出代號重送。
+     例：第一條還在送就打好第二條，第一條斷線；原本紅字叫人「再按一次」，按下去送的是第二條，第一條的字不見了（第30任，獨立審查） */
+  const leftTasks = () => state.taskLeft || (state.taskLeft = []);
+  const leftPart = one => 'left:' + one.rid;
+  /* 正在「再派一次」的那幾條：還不知道結果，不能同時按「不派這條了」（說好拿掉了，失敗回來又冒出來；Neon 第5輪 4） */
+  const sendingLeft = new Set();
+  const leftHtml = () => leftTasks().map(one => `<p class="sub err taskleft">⚠ 「${esc(one.text)}」${one.to ? `（派給 ${esc(one.to)}）` : ''}還沒派成：${esc(one.why)}<br>`
+    + `<button class="btn" type="button" data-taskagain="${esc(one.rid)}">再派一次</button> `
+    + `<button class="btn" type="button" data-taskdrop="${esc(one.rid)}"${sendingLeft.has(one.rid) ? ' disabled' : ''}>不派這條了</button></p>`).join('');
+  /** 這個代號用完了（派成功、或不派了）：框裡如果剛好打著一樣的字，忘掉它、換新的，不然會被當成送過的而不再暫存 */
+  function forgetTaskRid(rid) {
+    const task = state.tf || {};
+    if (task.asked && task.asked.rid === rid) delete task.asked;
+    if (task.rid !== rid) return;
+    Object.assign(task, { rid: '', ridKey: '' });
+    keepTaskDraft();
+  }
+  /** 這一條的結果：派成功（或不派了）就從清單拿掉，沒成功就換上新的原因 */
+  function settleLeftTask(one, r) {
+    const still = r.ok ? null : Object.assign({}, one, { why: r.message || '派發失敗／မပေးနိုင်ပါ' });
+    state.taskLeft = leftTasks().filter(other => other.rid !== one.rid).concat(still ? [still] : []);
+    if (!still) finishDraft(leftPart(one), one);
+    keepDraft(leftPart(one), still);
+    if (!still) forgetTaskRid(one.rid);
+  }
+  /** 畫面上打好、還沒送到的每一份（別的分頁已經送到的不算） */
+  function myDrafts() {
+    const drafts = { brief: briefDraft(), task: taskDraft() }, { done } = readDrafts(draftKey());
+    leftTasks().forEach(one => { drafts[leftPart(one)] = one; });
+    Object.keys(state.replyDraft || {}).forEach(id => { drafts['reply:' + id] = replyDraftOf(id); });
+    return Object.keys(drafts).filter(part => drafts[part]).map(part => ({ part, rid: draftRid(drafts[part]), draft: drafts[part] }))
+      .filter(one => !done[one.rid]);
+  }
+  /** 按過送出、還不知道有沒有送到的：一定要留著代號，不然再送會變兩份 */
+  const unsureDraft = draft => hasText(draft.sentText) || !!(draft.asked || (draft.sent || {}).asked);
+  /**
+   * 登出前、登入過期時：畫面上還沒送出的每一份都存，全部存好才回 true（才可以說「字還在」）。
+   * 放回來、這頁沒再改過的也要存：別頁可能已經把那一格換掉，只剩這頁還有；先後照原本打字的時間，不搶在別頁後來打的前面。
+   * 別頁已經接著這份打完整的，留別頁那份就好。例：這頁打了半份匯報，到另一頁接著打完，回這頁登出，再登入要看到整份（第30任，獨立審查）
+   */
+  function keepAllDrafts() {
+    const { list } = readDrafts(draftKey());
+    const wholeElsewhere = one => !unsureDraft(one.draft)
+      && list.some(other => other.part === one.part && other.rid !== one.rid && goesOn(other.draft, one.draft));
+    const stored = one => list.some(other => other.rid === one.rid && draftFresh(other.at)); // 寫不進新的，但同一份本來就存好了
+    const keepOne = one => {
+      const { typed, typedAt } = myDraft(one.part);
+      if (wholeElsewhere(one)) return keepDraft(one.part, null);
+      const kept = keepDraft(one.part, one.draft, typed || !typedAt ? Date.now() : typedAt) || stored(one);
+      setMyDraft(one.part, { typed });
+      return kept;
+    };
+    return myDrafts().map(keepOne).every(Boolean);
+  }
+  /** 別的分頁把這頁打的那一格換掉了（例：放回去之後改寫成另一份）：這頁的字還在畫面上、也沒送出，補回去，時間照原本的 */
+  function keepMineAgain() {
+    const { list } = readDrafts(draftKey());
+    myDrafts().filter(one => myDraft(one.part).typed && !list.some(other => other.rid === one.rid))
+      .forEach(one => keepDraft(one.part, one.draft, myDraft(one.part).typedAt));
+  }
+  /**
+   * 這台裝置存不存得進這些字：真的存一次，再放回原本的樣子。登出前先這樣試，問完按「取消」就什麼都沒動（Neon 第5輪 2）。
+   * 不可以另外找一格試：空間快滿時，另一格存得下、自己那一格存不下，或反過來，話就說錯了（Neon 第6輪 3）
+   */
+  function canKeepDrafts() {
+    const key = draftKey(), mine = state.draftMine, back = Object.assign({}, state.draftBack);
+    let before = null;
+    try { before = localStorage.getItem(key); } catch (e) { return false; }
+    const kept = keepAllDrafts();
+    Object.assign(state, { draftMine: mine, draftBack: back });
+    try {
+      if (before === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, before);
+    } catch (e) { /* 放不回去就留著剛存的，一樣是畫面上這些字 */ }
+    return kept;
+  }
+  /** 超過 7 天的刪掉（這台裝置上所有帳號的都清，離職的人打的字不會一直留著） */
+  function dropOldDrafts() {
+    try {
+      Object.keys(localStorage).filter(key => key.indexOf(DRAFT_PREFIX) === 0).forEach(key => writeDrafts(key, readDrafts(key)));
+    } catch (e) { /* 這台裝置不能存 */ }
+  }
+  /** 放回匯報。畫面上已經有字、或正在確認上一份有沒有送到的，不蓋掉 */
+  function restoreBriefDraft(saved) {
+    const now = state.bf || {};
+    if (!saved || isGM() || hasText(now.text) || hasText(now.sentText)) return '';
+    const text = String(saved.text || ''), rid = String(saved.rid || ''), sentText = String(saved.sentText || '');
+    state.bf = { text, rid: sentText ? rid : '', sentText };
+    if (!sentText && rid) state.bf.next = { rid, ridKey: text.trim() }; // 還沒送過的：代號只認這段字，改寫成別的就換新的
+    return '匯報';
+  }
+  function restoreTaskDraft(saved) {
+    if (!saved || !hasText(saved.text) || hasText((state.tf || {}).text)) return '';
+    const known = (state.data.customers || []).some(c => c.id === saved.cid);
+    state.tf = Object.assign({}, saved, { staff: String(saved.staff || ''), cid: known ? saved.cid : '', text: String(saved.text) });
+    return '任務內容';
+  }
+  function restoreLeftTask(saved) {
+    if (!hasText(saved.text) || leftTasks().some(one => one.rid === saved.rid)) return '';
+    state.taskLeft = [saved].concat(leftTasks()); // 最新的先放、舊的往前插，先派的就排在前面
+    return '任務內容';
+  }
+  function restoreReplyDraft(id, saved) {
+    const drafts = state.replyDraft || (state.replyDraft = {});
+    const listed = isGM() && (state.data.briefs || []).some(brief => brief.id === id);
+    if (!saved || !listed || !hasText(saved.text) || hasText(drafts[id])) return '';
+    drafts[id] = String(saved.text);
+    if (saved.sent) (state.replyRid || (state.replyRid = {}))[id] = saved.sent;
+    return '回覆';
+  }
+  /** 放回一份，回「匯報」「任務內容」這種名字；同一段畫面上已經有字了就不放、回空字串 */
+  function restoreDraft({ part, draft }) {
+    if (part === 'brief') return restoreBriefDraft(draft);
+    if (part === 'task') return restoreTaskDraft(draft);
+    if (part.startsWith('left:')) return restoreLeftTask(draft);
+    return part.startsWith('reply:') ? restoreReplyDraft(part.slice(6), draft) : '';
+  }
+  /** 登入後第一次讀到資料時放回來，同一段有好幾份就放最新的（每次登入只做一次；平常按「重新整理」時字本來就在畫面上） */
+  function restoreDrafts() {
+    const account = draftAccount();
+    if (!account || state.draftsFor === account) return;
+    state.draftsFor = account;
+    state.draftBack = {};
+    dropOldDrafts();
+    const names = new Set();
+    readDrafts(draftKey()).list.sort((one, other) => other.typedAt - one.typedAt).forEach(one => {
+      const name = restoreDraft(one);
+      if (!name) return;
+      state.draftBack[one.part] = true;
+      setMyDraft(one.part, { rid: one.rid, typedAt: one.typedAt, typed: false, from: one.draft });
+      names.add(name);
+    });
+    tellDraftsBack(names);
+  }
+  function tellDraftsBack(names) {
+    const waiting = names.has('匯報') && hasText(state.bf.sentText); // 上次送出沒收到確認的那份
+    if (waiting) names.delete('匯報');
+    const lines = [];
+    if (names.size) lines.push(draftBackText([...names].join('、')));
+    if (waiting) lines.push('⚠ 上次的匯報還沒確認有沒有送到，請到「主管匯報」按「再送一次確認」（不會變成兩份）');
+    if (lines.length) showTip(lines.reverse().join('\n'));
+  }
+  const draftBackText = name => `上次打到一半的${name}已經放回來了`;
+  /** 表單上面那一行「已經放回來了」（送出或清空就不見） */
+  const draftBackHtml = (part, name) => ((state.draftBack || {})[part] ? `<p class="sub draftback">${draftBackText(name)}</p>` : '');
+  /** 還沒送出的是哪幾樣，給登出前的確認視窗用；沒有就回空字串 */
+  function unsentText() {
+    const parts = myDrafts().map(one => one.part), hasPart = word => parts.some(part => part.startsWith(word));
+    const waiting = hasPart('brief') && hasText(state.bf.sentText), names = [];
+    if (!waiting && hasPart('brief')) names.push('匯報');
+    if (hasPart('reply:')) names.push('回覆');
+    if (hasPart('task') || hasPart('left:')) names.push('任務內容');
+    const lines = waiting ? ['匯報還沒確認有沒有送到'] : [];
+    if (names.length) lines.push(names.join('、') + '還沒送出');
+    return lines.join('，');
+  }
+  /** 按「登出」：有沒送出的字才問一次。按了「確定」才存，按「取消」什麼都不動 */
+  function onLogoutClick() {
+    const unsent = unsentText();
+    if (!unsent) { logout(); return; }
+    const ask = kept => confirm(unsent + '，現在登出嗎？\n'
+      + (kept ? '打好的字會留在這台裝置，下次用同一個帳號登入還在（最多留 7 天）。' : '這台裝置存不了字，登出後打好的字會不見。'));
+    const canKeep = canKeepDrafts();
+    if (!ask(canKeep)) return;
+    if (!keepAllDrafts() && canKeep && !ask(false)) return; // 剛才說留得住，真的存卻存不進去（空間被別的分頁用掉）：照實再問一次
+    logout();
+  }
+  /** 送匯報、回覆時登入過期：確定字存好了才說「還在」 */
+  function loginExpiredText() {
+    return keepAllDrafts() ? '⚠ 登入過期了，你打的字還在。請按「重新登入」，登入後會放回來。'
+      : '⚠ 登入過期了。這台裝置存不了字，請先把打好的字複製起來，再按「重新登入」。';
+  }
+  /** 登入過期以後，匯報頁上也一直有「重新登入」：提示條按「知道了」收起來，還是找得到 */
+  const reloginBtn = () => (state.loginExpired ? ' <button class="btn primary" type="button" data-relogin>重新登入</button>' : '');
+  /** 「重新登入」：回登入頁，帳號先填好 */
+  function relogin() {
+    const account = draftAccount(), kept = myDrafts().length > 0 && keepAllDrafts(); // 沒有打到一半的字，就不說「會放回來」
+    logout();
+    showLogin(kept ? '請重新登入，剛剛打的字會放回來' : '請重新登入');
+    $('acct').value = account;
+    $('pw').focus();
   }
 
   /* ───── 登入：主管帳號＋密碼 ───── */
@@ -207,6 +689,9 @@
     serverLogout(state.key);
     state.key = null; keyStore.set(null); state.data = null;
     clearMustChange();
+    hideTip(); // 上一位的提示、「正在…」的按鈕不留給下一位（第29任，人性化 A4、A5）
+    busyWork.clear();
+    sendingLeft.clear();
     // 讀取中標記與快取也清掉：換人後舊請求的回應會被丟掉（S7），標記不清就永遠是「讀取中」、新的人讀不到（第二輪自行審查 T5）
     Object.assign(state, { progReq: {}, histReq: {}, histErr: {}, photoReq: {}, prog: {}, hist: {}, photos: {}, audios: {}, areq: {}, cacheGen: (state.cacheGen || 0) + 1 }); // areq：登出後舊請求的回應會被丟掉，「正在做」要一起清，不然下一位登入按鈕一直停用
     Object.assign(state, { tab: 'today', trial: null, briefOpen: '', bf: null, replyDraft: {}, tf: null, af: null, newPw: null,
@@ -286,6 +771,8 @@
     // 0.4.38 董事長：「開啟試算表」只有總經理有（後台只給總經理網址，主管拿到的是空的就藏起來）
     $('sheetLink').href = data.sheetUrl || '#';
     $('sheetLink').hidden = !(data.role === '總經理' && data.sheetUrl);
+    restoreDrafts(); // 打到一半的字放回來（第29任，人性化 A9）
+    dropReloadMsgs(seq); // 「請按重新整理看看」那句已經照做了（第29任，人性化 A4）
     render();
   }
 
@@ -296,7 +783,7 @@
   const dueState = c => (c.status === '已結束' || c.status === '暫停') ? 'stop' : !c.nextDue ? 'none' : visitingNow(c) ? 'ok' : c.nextDue < state.data.today ? 'late' : c.nextDue === state.data.today ? 'due' : 'ok';
   const visitsOf = id => (state.hist[id] || state.data.visits.filter(v => v.cid === id)).slice().sort((a, b) => b.time.localeCompare(a.time));
   /* 第27任 2026-11-18 董事長「主管的網頁第幾週還沒改成第幾天」：改成跟手機一樣，從客戶的種植日期算「種植第 N 天／作物生長天數」。
-     沒填種植日期、日期在後面（還沒種）就不寫天數；量測提醒照試作開始日排，字也改成「試作第 N 天該量測」 */
+     沒填種植日期、日期在後面（還沒種）就不寫天數；量測提醒第29任改成「N 天沒拜訪」 */
   /** 作物能不能改生長天數：手機自己加的「其他」不在試算表選單分頁，後台一定存不起來（抓BUG第28輪 主管B8）。還沒設天數的作物照樣能改 */
   const cropInMenu = crop => String(crop || '').trim() !== '其他';
   const cropDaysOf = crop => { const n = Number(((state.data && state.data.cropDays) || {})[String(crop || '').trim()]); return n > 0 ? n : 0; };
@@ -365,6 +852,7 @@
     // 主管BUG#3（1號 0.4.63）：只在換分頁時捲，同一頁重畫（標已讀、載完履歷、派任務）不要把人拉回分頁列
     const curTab = document.querySelector('.tab[data-tab][aria-selected="true"]');
     if (state.tab !== state.lastTab && curTab && curTab.scrollIntoView) curTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (state.tab !== state.lastTab) freeTipRoom(true); // 換頁了：上一頁為紅字多留的空間拿掉（第29任，人性化 A4）
     state.lastTab = state.tab;
     // 主管匯報分頁的紅點：總經理＝還沒看過的匯報（含 100 份以外的舊未讀，後台算的 briefUnread）；
     // 主管＝總經理有新回覆、這台電腦還沒打開看過的（總經理BUG(2號)中2，不加試算表欄位，記在瀏覽器）
@@ -400,6 +888,8 @@
       const w = $('panel').querySelector('.cal-wrap'), td = w && w.querySelector('.day.today');
       if (w && td && w.scrollWidth > w.clientWidth && td.getBoundingClientRect) w.scrollLeft = Math.max(0, w.scrollLeft + td.getBoundingClientRect().left - w.getBoundingClientRect().left - 8);
     }
+    repaintBusy(); // 還在等後台的按鈕照樣停用（第29任，人性化 A5）
+    placeTip(); // 進出審核卡時，提示條的高度要跟著換
   }
 
   /** 播放錄音、朗讀摘要、下載報告的按鈕（整頁重畫和只重畫履歷都用這個；綁過的標 data-mbound 不重複綁） */
@@ -718,18 +1208,26 @@
   /* ───── 總覽：每位業務一張卡片（任務、逾期、月計劃、試作、最近拜訪）（2026-11-12 規劃 A） ───── */
   const daysBetween = (a, b) => Math.round((s2d(b) - s2d(a)) / DAY);
   const pct = x => Math.max(0, Math.min(100, Number(x) || 0));
-  /** 試作量測週：開始後第 2、4、8 週要去量（2026-11-12 董事長同意優化 4；手機 app.js 有同一組數字，要改兩邊一起改）。
-      過了某個量測週、而客戶最後拜訪日還早於「那一週前 3 天」，就算該量測沒量測 */
-  const MEASURE_WEEKS = [2, 4, 8], MEASURE_EARLY = 3;
-  function measureDue(t, lastVisit, today) {
-    if (!t || t.status !== '進行中' || !/^\d{4}-\d\d-\d\d/.test(String(t.start || ''))) return null;
-    const cs = custOf(t.cid).status; // 0.4.88 中3：客戶暫停、已結束不算該量測（跟後台派量測任務只算往來中的農民一致）
-    if (cs === '暫停' || cs === '已結束' || cs === '已結案') return null;
-    const days = daysBetween(t.start, today);
-    const W = state.data && Array.isArray(state.data.measureWeeks) && state.data.measureWeeks.length ? state.data.measureWeeks : MEASURE_WEEKS; // 第25任 審查第二批：週數由後台送，舊後台沒送用預設
-    const w = W.filter(x => days >= x * 7).pop();
-    if (!w) return null;
-    return !lastVisit || String(lastVisit).slice(0, 10) < addDays(t.start, w * 7 - MEASURE_EARLY) ? w : null;
+  /* 太久沒去（第29任 2026-12-14 董事長）：農民超過 7 天、種子商和盤商超過 30 天沒打卡亮紅字；原本是試作第 14、28、56 天量測提醒。
+     手機 app.js、後台 Code.gs 有同一組數字，三處要一起改（test-太久沒去提醒_第29任 會比對） */
+  const QUIET_DAYS = { farmer: 7, shop: 30 };
+  const isShop = c => c.type === '盤商' || c.type === '種子商';
+  const isDate = x => /^\d{4}-\d\d-\d\d/.test(String(x || ''));
+  /** 從哪一天開始數：上次打卡日；上次打卡之後才播種的，從播種日（播種前不催）；都沒有就用對照／推廣的開始日 */
+  function quietFrom(c) {
+    const days = [lastDayOf(c), isShop(c) ? '' : c.plantDate].filter(isDate).map(x => String(x).slice(0, 10)).sort();
+    return days.pop() || String((activeTrialOf(c.id) || {}).start || '');
+  }
+  /** 這位農民的結案在等主管確認（不用催）。notWaiting＝後台說這筆不算在等（那筆拜訪被刪了、後面又有更新的結案），手機和自動任務也照同一個判斷 */
+  const closeHeldOf = cid => (state.data.closings || []).some(x => x.cid === cid && !x.notWaiting);
+  /** 太久沒去的紅字；不用提醒回空字串。已結束、暫停、農民結案在等主管確認的不催；店家簽約等確認照樣要跑 */
+  function quietText(c) {
+    if (!isActive(c) || c.status === '已結案') return '';
+    if (!isShop(c) && closeHeldOf(c.id)) return '';
+    const from = quietFrom(c), today = state.data.today;
+    if (!isDate(from) || daysBetween(from, today) <= (isShop(c) ? QUIET_DAYS.shop : QUIET_DAYS.farmer)) return '';
+    const days = daysBetween(lastDayOf(c) || from, today);
+    return `${days} 天沒拜訪／${days} ရက် မသွားဖြစ်ပါ`;
   }
   const custOf = cid => state.data.customers.find(c => c.id === cid) || {};
   /** 本週（含今天往前 7 天）和上週（再往前 7 天）的拜訪次數；總覽只帶最近 500 筆，上週可能不全時標出來（優化 5） */
@@ -748,9 +1246,7 @@
       const open = (d.tasks || []).filter(t => t.status === '待辦' && t.account === s.account).length;
       const late = active().filter(c => c.staff === s.name && dueState(c) === 'late').length;
       const ts = (d.trials || []).filter(t => t.staff === s.name), n = st => ts.filter(t => t.status === st).length;
-      // 抓BUG第28輪 主管1：剛拜訪、還在等 AI 處理的不算該量測（客戶清單 attnOf、逾期回訪 dueState 都看 visitingNow）
-      //   提交前審查：處理中那筆如果還沒到量測點，照樣該量測 → 用「處理中那筆的日期」當最後拜訪日去算，不是一律不算
-      const measure = ts.filter(t => { const c = custOf(t.cid); return measureDue(t, visitingNow(c) ? newestVisitDay(c.id) : c.lastVisit, d.today); }).length;
+      const quiet = active().filter(c => c.staff === s.name && ['late', 'due'].indexOf(dueState(c)) < 0 && quietText(c)).length; // 只算清單上真的寫「N 天沒拜訪」的：逾期的算在上面那顆，今天該回訪的清單寫「今天該回訪」
       const wk = weekCompare(s.name);
       const drop = !wk.partial && wk.prev >= 3 && wk.now < wk.prev * 0.8; // 比上週少兩成以上才標紅；上週太少（<3）不比
       const last = d.visits.filter(v => v.staff === s.name).map(v => v.time).sort().pop();
@@ -764,6 +1260,7 @@
       return `<button type="button" class="card scard" data-staff="${esc(s.name)}">
         <span class="top"><b>${staffTag(s.name)}</b><span class="sub">${esc(s.account)}</span></span>
         <span class="row">任務 <b>${open}／${max}</b>${late ? ` <span class="pill p-red">逾期回訪 ${late}<span class="my">ရက်ကျော် ပြန်သွားရန် ${late}</span></span>` : ''}`
+          + `${quiet ? ` <span class="pill p-red">久未回訪 ${quiet}</span>` : ''}`
           + `${idle == null ? ' <span class="pill p-yel">近期沒有拜訪<span class="my">မကြာသေးမီ သွားရောက်မှု မရှိပါ</span></span>' : idle >= idleWarn ?` <span class="pill p-red">${idle}`
             + ` 天沒拜訪<span class="my">${idle} ရက် မသွားဖြစ်</span></span>` : ''}`
           + `</span>
@@ -772,7 +1269,7 @@
           + `${wk.partial ? '，ဒေတာ မပြည့်စုံနိုင်ပါ' : ''}）</span>${drop ? ` <span class="pill p-red">比上週少 ${wk.prev - wk.now} 次<span class="my">ယခင်အပတ်ထက် ${wk.prev - wk.now}`
             + ` ကြိမ် နည်းသည်</span></span>` : ''}`
           + `</span>
-        <span class="row">試作 ${measure ? `<span class="pill p-red">該量測未量測 ${measure}<span class="my">တိုင်းတာရမည့်ရက် မတိုင်းရသေး ${measure}</span></span>` : ''}`
+        <span class="row">試作 `
           + `<span class="pill p-yel">進行中 ${n('進行中')}<span class="my">လုပ်ဆောင်ဆဲ ${n('進行中')}</span></span><span class="pill p-grn">成功 ${n('成功')}<span class="my">အောင်မြင် ${n('成功')}`
           + `</span></span><span class="pill p-red">失敗 ${n('失敗')}<span class="my">မအောင်မြင် ${n('失敗')}</span></span>${n('結束') ? `<span class="pill">結束 ${n('結束')}`
             + `<span class="my">ပြီးဆုံး ${n('結束')}</span></span>` : ''}`
@@ -915,7 +1412,7 @@
       + `</span><span class="nv">${x.today ? `今天 <b>${x.today}</b> 筆・最後 ${esc(x.last.slice(11, 16))}<span class="my">ယနေ့ ${x.today} ခု・နောက်ဆုံး ${esc(x.last.slice(11, 16))}</span>` : x.last ? '最後／နောက်ဆုံး ' + esc(x.last.slice(5, 16)) : '還沒有拜訪<span class="my">မသွားရောက်ရသေးပါ</span>'}`
       + `${x.warn ? ` <span class="pill p-yel">${x.idle == null ? '沒有拜訪紀錄<span class="my">သွားရောက် မှတ်တမ်း မရှိပါ</span>' : x.idle + ' 天沒拜訪<span class="my">' + x.idle + ' ရက် မသွားဖြစ်ပါ</span>'}</span>` : ''}`
       + `</span></button></li>`).join('') || '<li class="empty">還沒有業務帳號<span class="my">ဝန်ထမ်း အကောင့် မရှိသေးပါ</span></li>'}</ul></section>`;
-    return hello + one + (state.closeMsg ? `<p class="sub" id="closeMsg" aria-live="polite">${esc(state.closeMsg)}</p>` : '') + `<div class="today2">${needH}${teamH}</div>`;
+    return hello + one + (state.closeMsg ? `<p class="${msgClass(state.closeMsg)}" id="closeMsg" aria-live="polite">${esc(state.closeMsg)}</p>` : '') + `<div class="today2">${needH}${teamH}</div>`;
   }
   /** 逾期沒回訪、快採收待盯（從「需要你處理」點進來） */
   function renderOverdue() { return `<p><button class="btn" type="button" data-nav="today">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button></p>` + renderHarvestSoon() + renderTodayLists(); }
@@ -1081,33 +1578,81 @@
     // 第14輪 主管4：後台有帶 signedBefore（比這筆早的已確認簽約）就看它；舊後台才退回看「這家有沒有簽過」
     const againH = close && x.result === '已簽約' && signedEarlier(x) ? '<p class="rmiss">⚠ 這家店之前已經簽過約（主管確認過），這筆是再一次簽約<span class="my">ဤဆိုင်သည် ယခင်က စာချုပ်ချုပ်ပြီးဖြစ်သည်（မန်နေဂျာ အတည်ပြုပြီး）၊ ဤတစ်ခုသည် ထပ်မံ စာချုပ်ချုပ်ခြင်း ဖြစ်သည်</span></p>' : '';
     const rej = R.rej === (close ? x.visitId : x.id) ? rejectPanel() : '';
-    const btns = close ? `<div class="rbtns"><button class="btn" type="button" data-rv="reject"${state.closeSending ? ' disabled' : ''}>退回（寫原因）<span class="my">ပြန်ပို့（အကြောင်းရင်း ရေး）</span></button><button class="btn primary" type="button" data-rv="confirm"${state.closeSending || x.visitDeleted ? ' disabled' : ''}`
+    const sending = close && !!state.closeSending; // 送出途中不換張：換了，失敗的紅字會出現在別人的卡上，照著再按就按錯人（第29任，人性化 A4）
+    // 結果寫在固定按鈕列裡、按鈕的正上方：原本在卡片最後面，卡片一長就被捲到看不到（第29任，人性化 A4）
+    const msgLine = `<p class="closemsg ${msgClass(state.closeMsg)}" id="closeMsg" aria-live="polite">${esc(state.closeMsg || '')}</p>`;
+    const btns = close ? `<div class="rbtns">${msgLine}`
+      + `<button class="btn" type="button" data-rv="reject"${state.closeSending ? ' disabled' : ''}>退回（寫原因）<span class="my">ပြန်ပို့（အကြောင်းရင်း ရေး）</span></button>`
+      + `<button class="btn primary" type="button" data-rv="confirm" data-vid="${esc(x.visitId)}"${state.closeSending || x.visitDeleted ? ' disabled' : ''}`
       + `>確認結案</button></div>`
-      : `<div class="rbtns"><button class="btn" type="button" data-rv="ask">派任務追問<span class="my">မေးမြန်းရန် လုပ်ငန်း ပေး</span></button><button class="btn primary" type="button" data-rv="seen">已看過<span class="my">ကြည့်ပြီး</span></button></div>`;
+      : `<div class="rbtns">${msgLine}<button class="btn" type="button" data-rv="ask">派任務追問<span class="my">မေးမြန်းရန် လုပ်ငန်း ပေး</span></button>`
+        + `<button class="btn primary" type="button" data-rv="seen">已看過<span class="my">ကြည့်ပြီး</span></button></div>`;
     return `<div class="review" id="reviewCard"><div class="rtop"><button class="btn" type="button" data-rv="exit">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button><b>${pos}`
-      + `</b><span><button class="btn" type="button" data-rv="prev" aria-label="上一筆／ယခင်တစ်ခု"${R.i ? '' : ' disabled'}>‹</button><button class="btn" type="button" data-rv="next" aria-label="下一筆／နောက်တစ်ခု"${R.i < items.length - 1 ? '' : ' disabled'}`
+      + `</b><span><button class="btn" type="button" data-rv="prev" aria-label="上一筆／ယခင်တစ်ခု"${R.i && !sending ? '' : ' disabled'}>‹</button><button class="btn" type="button" data-rv="next" aria-label="下一筆／နောက်တစ်ခု"${R.i < items.length - 1 && !sending ? '' : ' disabled'}`
       + `>›</button></span></div>
       <div class="rcard">${head}${cells}${ph}${fl}${sum}${againH}${missH}${goneH}<p class="sub"><a href="javascript:void 0" data-go="${esc(x.cid)}">看這位客戶的完整紀錄<span class="my">ဤဖောက်သည်၏ မှတ်တမ်း အပြည့်အစုံ ကြည့်ရန်</span></a></p>${rej}`
         + `</div>
-      <p class="sub" id="closeMsg" aria-live="polite">${esc(state.closeMsg || '')}</p>${btns}</div>`;
+      ${btns}</div>`;
   }
+  /** 審核的結果：卡片還在就寫在按鈕上面；全部審完、回到今天頁時改用底部提示條（第29任，人性化 A4） */
+  function tellClose(text) {
+    state.closeMsg = text;
+    render();
+    if (state.tab !== 'review') { showTip(text); return; } // 送出途中點去看客戶紀錄、回今天，結果也看得到
+    if (isBadText(text)) return;
+    setTimeout(() => { if (state.tab === 'review' && state.closeMsg === text) clearClose(); }, TIP_OK_MS); // 成功的字留太久，會被看成是眼前這一張的
+  }
+  /** 按鈕上面那句收掉（不重畫整張卡，捲到哪裡不變） */
+  function clearClose() {
+    state.closeMsg = '';
+    if ($('closeMsg')) $('closeMsg').textContent = '';
+  }
+  const closeWho = x => x.name || '客戶 ' + (x.cid || '');
+  /** 審核失敗的句子一定寫出是哪一位：等後台的時候可能已經離開那張卡 */
+  function closeFailText(x, message) {
+    return '⚠ ' + (message.indexOf(closeWho(x)) >= 0 ? '' : closeWho(x) + '：') + message;
+  }
+  /** 斷線：後台可能已經收到了。再按一次，後台認得這筆處理過（回 DONE_ALREADY），不會記兩次 */
+  function closeOfflineText(x, ok) {
+    const now = state.tab === 'review' && state.review ? reviewItems()[state.review.i] : null;
+    const back = now && now.visitId === x.visitId ? '' : '回到這一位，'; // 已經離開那張卡
+    return `連不上伺服器，不確定有沒有送到。請${back}再按一次「${ok ? '確認結案' : '送出退回'}」，已經處理過的不會重複記`;
+  }
+  /** 任務頁還有一段沒派出去的字，按「派任務追問」會換掉它 → 先問（第29任，人性化 A9） */
+  function replaceTaskText() {
+    const own = state.tf.text.trim();
+    return `任務頁還有一段沒派出去的字：\n「${own.length > 60 ? own.slice(0, 60) + '…' : own}」\n要換成追問這筆拜訪嗎？`
+      + '換掉後那段字會不見，不能復原。\n想留著請按「取消」，先到「任務」把它派出去。';
+  }
+  /** 這一筆的退回原因不用再留了（退回成功、或按取消） */
+  const dropRejDraft = visitId => { if (state.rejDrafts) delete state.rejDrafts[visitId]; };
   /** 設計版 C：退回原因面板（常用原因可複選＋自己寫，至少一項） */
   const REJ_REASONS = ['價格不合理', '缺照片', '照片非現場', '位置不符', '資料不完整', '其他'];
   function rejectPanel() {
     // 抓BUG第2輪 主管組4：送出途中畫面重畫（照片載完、切回分頁重讀），「送出退回」原本又能按 → 送出中（closeSending）一律停用
-    // 第25任 審查⑤：勾選和說明記在 state.review.rejDraft，畫面重讀（切回來超過 10 分鐘、跨午夜）後照樣帶回，不會寫到一半就清空
-    const R = state.review, d0 = R && R.rejDraft, dr = d0 && d0.id === R.rej ? d0 : { reasons: [], note: '' }, can = dr.reasons.length || dr.note.trim(); // 草稿跟著那一筆（換到別筆不帶過去）
+    // 第25任 審查⑤：勾選和說明照拜訪編號記在 state.rejDrafts，畫面重讀（切回來超過 10 分鐘、跨午夜）後照樣帶回，不會寫到一半就清空；
+    //   記在審核卡外面：斷線後先去看客戶紀錄再回來，寫好的原因還在（第30任 整批審查）
+    const R = state.review, dr = (state.rejDrafts || {})[R.rej] || { reasons: [], note: '' }, can = dr.reasons.length || dr.note.trim(); // 草稿跟著那一筆（換到別筆不帶過去）
     return `<fieldset class="rejpanel"><legend>退回原因（至少選一項或寫說明）<span class="my">ပြန်ပို့သည့် အကြောင်းရင်း（အနည်းဆုံး တစ်ခု ရွေးပါ သို့မဟုတ် စာရေးပါ）</span></legend>${REJ_REASONS.map(r => `<label class="rjc"><input type="checkbox" name="rj" value="${esc(r)}`
       + `"${dr.reasons.indexOf(r) >= 0 ? ' checked' : ''}> ${esc(r)}</label>`).join('')}`
       + `
       <textarea id="rejNote" maxlength="300" placeholder="寫給業務看的說明（例：價格比市價低一半，請確認單位）">${esc(dr.note)}</textarea>
-      <div class="rbtns"><button class="btn" type="button" data-rv="rejcancel">取消</button><button class="btn primary" type="button" data-rv="rejsend"${can && !state.closeSending ? '' : ' disabled'}`
+      <div class="rbtns"><button class="btn" type="button" data-rv="rejcancel"${state.closeSending ? ' disabled' : ''}>取消</button>`
+        + `<button class="btn primary" type="button" data-rv="rejsend" data-vid="${esc(R.rej)}"${can && !state.closeSending ? '' : ' disabled'}`
         + `>送出退回<span class="my">ပြန်ပို့မှု ပေးပို့</span></button></div></fieldset>`;
   }
   function bindReview() {
     const box = $('panel').querySelector ? $('panel').querySelector('#reviewCard') : null; if (!box) return; // 舊測試的假畫面沒有 querySelector
     const R = state.review, items = reviewItems(), x = items[R.i], close = R.kind === 'close';
-    const go = d => { R.keep = null; R.i = Math.max(0, Math.min(items.length - 1, R.i + d)); R.rej = null; state.closeMsg = ''; render(); window.scrollTo(0, 0); }; // 自己換張：不再跟著剛剛那筆
+    const go = d => {
+      if (close && state.closeSending) return; // 等後台回來：滑動、上一筆、下一筆都先不換張
+      R.keep = null; // 自己換張：不再跟著剛剛那筆
+      R.i = Math.max(0, Math.min(items.length - 1, R.i + d));
+      R.rej = null;
+      state.closeMsg = '';
+      render();
+      window.scrollTo(0, 0);
+    };
     // 用按鈕換卡、標看過、按退回後整頁重畫：焦點放回新卡的同一顆按鈕（退回放第一個原因），不掉到整頁（第26輪 主管7）
     if (R.focusRv) {
       const want = R.focusRv;
@@ -1125,9 +1670,10 @@
     const rp = box.querySelector('.rejpanel');
     if (rp) {
       const upd = () => {
-        R.rejDraft = { id: R.rej, reasons: [...rp.querySelectorAll('input[name=rj]:checked')].map(i => i.value), note: $('rejNote').value }; // 第25任 審查⑤：記下草稿
+        const draft = { reasons: [...rp.querySelectorAll('input[name=rj]:checked')].map(i => i.value), note: $('rejNote').value }; // 第25任 審查⑤：記下草稿
+        state.rejDrafts = Object.assign({}, state.rejDrafts, { [R.rej]: draft });
         // 抓BUG第3輪 主管組3：送出途中再勾原因，原本又能按「送出退回」（送兩次）→ 送出中一律停用
-        rp.querySelector('[data-rv="rejsend"]').disabled = !(R.rejDraft.reasons.length || R.rejDraft.note.trim()) || !!state.closeSending;
+        rp.querySelector('[data-rv="rejsend"]').disabled = !(draft.reasons.length || draft.note.trim()) || !!state.closeSending;
       };
       rp.addEventListener('change', upd); $('rejNote').addEventListener('input', upd);
     }
@@ -1141,39 +1687,51 @@
       // 剛按完「已看過」0.5 秒內的第二下不收：連點兩下，第二下剛好落在下一張的「已看過」上，會把還沒看的那筆也標掉（抓BUG第26輪 主管6，第29任）
       if (a === 'seen' && Date.now() - (R.seenAt || 0) < 500) { R.focusRv = ''; return; }
       if (a === 'seen') R.seenAt = Date.now();
-      if (a === 'seen') { markSeen(x.id); state.closeMsg = '已標「看過」／「ကြည့်ပြီး」 ဟု မှတ်ပြီး'; render(); return; }
+      if (a === 'seen') { markSeen(x.id); tellClose('已標「看過」／「ကြည့်ပြီး」 ဟု မှတ်ပြီး'); return; }
       // 第26任 低風險修正3①：原本一按就標「看過」→ 盤商、種子商（任務只能派給農民）或已結束的客戶派不出去，這筆可疑拜訪卻已經從清單消失；
       //   改成：派不了就留在清單、寫原因；派得了就帶到任務頁，任務真的派出去才標「看過」
       if (a === 'ask') { const cu = (state.data.customers || []).find(c => c.id === x.cid);
       if (!cu || (cu.type || '農民') !== '農民' || cu.status === '已結束') {
-        state.closeMsg = `這位客戶${cu ? '是' + (cu.status === '已結束' ? '已結束的客戶' : cu.type) : '找不到'}，任務只能派給往來中的農民；請直接聯絡 ${x.staff || '業務'}（這筆先留在清單）`;
-        render();
+        tellClose(`⚠ 這位客戶${cu ? '是' + (cu.status === '已結束' ? '已結束的客戶' : cu.type) : '找不到'}，任務只能派給往來中的農民；請直接聯絡 ${x.staff || '業務'}（這筆先留在清單）`);
         return;
       }
         const s = (state.data.staffList || []).find(y => y.name === x.staff);
         // 抓BUG第2輪 主管組2：拜訪的業務沒有啟用中的帳號（停用、離職、名字對不上）→ 原本帶到任務頁時選單沒選到人，瀏覽器預設第一位，按送出就派給別人。改成派不了就留在清單、寫原因（緬文待譯 D13）
         if (!s) {
           const who = x.staff || '這位業務';
-          state.closeMsg = `${who} 沒有啟用中的業務帳號，任務派不出去；請直接聯絡，或到任務頁自己選業務（這筆先留在清單）`
-            + `／${who} တွင် ဖွင့်ထားသော ဝန်ထမ်းအကောင့် မရှိ၍ လုပ်ငန်း ပေးပို့၍ မရပါ၊ တိုက်ရိုက် ဆက်သွယ်ပါ သို့မဟုတ် လုပ်ငန်း စာမျက်နှာတွင် ဝန်ထမ်း ကိုယ်တိုင် ရွေးပါ（ဤတစ်ခုကို စာရင်းထဲတွင် ခေတ္တထားမည်）`; // 緬文照譯稿 D13
-          render(); return;
+          tellClose(`⚠ ${who} 沒有啟用中的業務帳號，任務派不出去；請直接聯絡，或到任務頁自己選業務（這筆先留在清單）`
+            + `／${who} တွင် ဖွင့်ထားသော ဝန်ထမ်းအကောင့် မရှိ၍ လုပ်ငန်း ပေးပို့၍ မရပါ၊ တိုက်ရိုက် ဆက်သွယ်ပါ သို့မဟုတ် လုပ်ငန်း စာမျက်နှာတွင် ဝန်ထမ်း ကိုယ်တိုင် ရွေးပါ`
+            + '（ဤတစ်ခုကို စာရင်းထဲတွင် ခေတ္တထားမည်）'); // 緬文照譯稿 D13
+          return;
         }
-        state.tf = { staff: s ? s.account : '', cid: x.cid, text: `請說明 ${x.time.slice(5, 16)} 這筆拜訪：${flagsOf(x).map(f => f.txt.replace(/^\S+ /, '')).join('、')}`, seenVid: x.id, askStaff: s.account, askCid: x.cid };
+        const preset = `請說明 ${x.time.slice(5, 16)} 這筆拜訪：${flagsOf(x).map(f => f.txt.replace(/^\S+ /, '')).join('、')}`;
+        if (hasOwnTask() && state.tf.text !== preset && !confirm(replaceTaskText())) return;
+        const before = state.tf || {}; // 同一筆追問上次斷線、還不知道有沒有派到：送出代號帶著，再派才不會變兩條（第30任 整批審查）
+        state.tf = { staff: s.account, cid: x.cid, text: preset, preset, seenVid: x.id, askStaff: s.account, askCid: x.cid };
+        if (before.asked && before.asked.ridKey === taskContent(state.tf)) state.tf.asked = before.asked;
+        keepTaskDraft(); // 換掉的那段，暫存和「已經放回來了」那行也拿掉
         state.review = null;
         state.tab = 'tasks';
         render();
         return; }
-      if (a === 'reject') { R.rej = x.visitId; render(); return; }
-      if (a === 'rejcancel') { R.rej = null; R.rejDraft = null; render(); return; }
+      // 改按別顆：上一次「請再按一次…」的紅字先收掉，不然退回到一半，紅字還指著確認結案（第29任，人性化 A4）
+      if (a === 'reject') { R.rej = x.visitId; state.closeMsg = ''; render(); return; }
+      if (a === 'rejcancel') { R.rej = null; dropRejDraft(x.visitId); state.closeMsg = ''; render(); return; }
       if (a === 'confirm' || a === 'rejsend') {
         const ok = a === 'confirm', v = state.data.visits.find(y => y.id === x.visitId), miss = ok ? closeMissing(x, v) : [];
         if (ok && !confirm(relabelStr(confirmText(x, miss)))) return; // 抓BUG第8輪 主管組3：確認視窗不在畫面裡，換字要自己做
         const reasons = ok ? [] : [...box.querySelectorAll('input[name=rj]:checked')].map(i => i.value), note = ok ? '' : $('rejNote').value.trim();
         box.querySelectorAll('[data-rv]').forEach(y => { y.disabled = true; });
+        clearClose();
         state.closeSending = x.visitId;
         R.keep = x.visitId; // 第15輪 主管1：換新清單後先找回這一筆（失敗時留在同一家，成功時它不在了才往下一筆）
         let r;
-        try { r = await api(Object.assign({ action: 'closeDecide', visitId: x.visitId, decision: ok ? 'confirm' : 'reject' }, ok ? {} : { reasons, note })); } catch (e) { r = { ok: false, message: '連不上伺服器／ဆာဗာနှင့် ချိတ်မရပါ' }; } finally { state.closeSending = null; }
+        const payload = Object.assign({ action: 'closeDecide', visitId: x.visitId, decision: ok ? 'confirm' : 'reject' }, ok ? {} : { reasons, note });
+        const mark = x.visitId + (ok ? ' 確認' : ' 退回');
+        try { r = await withBusy(b, ok ? '正在確認結案…' : '正在退回…', () => api(payload)); } catch (e) {
+          state.closeUnsure = mark; // 這一次可能已經送到了
+          r = { ok: false, message: `${closeOfflineText(x, ok)}／ဆာဗာနှင့် ချိတ်မရပါ` };
+        } finally { state.closeSending = null; }
         // 抓BUG第2輪 主管組3：後台回「已處理過」時原本一律當成功、說「別人處理過了」→ 別人做的跟我相反（我退回、他已確認）也看不出來。
         //   後台有帶 state（已確認／已退回）：跟我這次要做的一樣才當成功；不一樣就寫出實際結果、不跳下一筆（緬文待譯 D14）
         if (r && r.code === 'DONE_ALREADY') r = !r.state || r.state === (ok ? '已確認' : '已退回') ? Object.assign({}, r, { ok: true, already: true })
@@ -1184,21 +1742,33 @@
         //   訊息原本只寫「這筆…不要的話按退回」，主管照著按，退掉的是下一家。改成寫出是哪一家、已從清單移除（新字待譯 J11）
         if (r && r.code === 'VISIT_DELETED') r = Object.assign({}, r, { message: `「${x.name}」這筆結案的拜訪已經被刪除（資料管理），沒有確認；請按退回，或先到資料管理還原那筆拜訪再確認／「${x.name}」၏ ဤပိတ်သိမ်းမှု သွားရောက်မှုကို ဖျက်လိုက်ပြီးဖြစ်၍（အချက်အလက် စီမံခန့်ခွဲမှု）အတည်မပြုရသေးပါ；ပြန်ပို့ရန် ကိုနှိပ်ပါ သို့မဟုတ် အချက်အလက် စီမံခန့်ခွဲမှုတွင် ထိုသွားရောက်မှုကို ဦးစွာပြန်လည်ရယူပြီးမှ အတည်ပြုပါ` });
         if (r.closings) setData({ closings: r.closings });
-        R.rej = null;
+        // 退回失敗、這筆還在清單裡：原因面板照樣開著，勾好的原因和說明留著，直接再按一次就好（第29任，人性化 A4）
+        //   改按「確認結案」的就收起來（勾好的原因還記著，再按「退回」會帶回來）
+        if (r.ok || ok || !reviewItems().some(item => item.visitId === x.visitId)) R.rej = null;
         if (r.ok) {
-          R.rejDraft = null;
-          state.closeMsg = r.already ? '這筆別人已經處理過了，跳下一筆／ဤတစ်ခုကို အခြားသူ လုပ်ဆောင်ပြီးပါပြီ၊ နောက်တစ်ခုသို့ ကျော်မည်' : ok ? `已確認結案：${x.name}／ပိတ်သိမ်းမှု အတည်ပြုပြီး：${x.name}` : `已退回：${x.name}`
+          dropRejDraft(x.visitId);
+          // 斷線後再按一次，後台說處理過了：是自己剛剛那一次送到的，不要說成「別人」
+          const mine = r.already && state.closeUnsure === mark, sent = mine ? '（剛剛已經送到，沒有重複記）' : '';
+          const doneText = r.already && !mine ? '這筆別人已經處理過了，跳下一筆／ဤတစ်ခုကို အခြားသူ လုပ်ဆောင်ပြီးပါပြီ၊ နောက်တစ်ခုသို့ ကျော်မည်' : ok ? `已確認結案：${x.name}${sent}／ပိတ်သိမ်းမှု အတည်ပြုပြီး：${x.name}` : `已退回：${x.name}${sent}`
             + `（原因已傳給業務）／ပြန်ပို့ပြီး：${x.name}（အကြောင်းရင်း ဝန်ထမ်းထံ ပို့ပြီး）`;
           state.closeMsgSeq = state.loadSeq + 1;
-          render();
+          tellClose(doneText);
           load();
           return;
         } // closeMsgSeq：緊接著的重讀不清掉訊息（同舊清單 0.4.88 低7）
-        state.closeMsg = '⚠ ' + (r.message || '處理失敗／မအောင်မြင်ပါ'); render();
+        tellClose(closeFailText(x, r.message || '處理失敗／မအောင်မြင်ပါ'));
+        if (!ok) showRejectAgain(); // 按確認結案失敗時不能把焦點放過去：再按 Enter 就把這筆退回了
         // 第14輪 主管2：失敗但後台帶了新的待確認清單 → 整份也重讀一次，客戶資料、拜訪清單跟結案清單說法一致（成功那條本來就會重讀）
         if (r.closings) { state.closeMsgSeq = state.loadSeq + 1; load(); }
       }
     }));
+  }
+  /** 退回失敗：整張卡重畫後會捲回最上面，把「送出退回」捲回眼前，直接再按一次就好（第29任，人性化 A4） */
+  function showRejectAgain() {
+    const again = document.querySelector('[data-rv="rejsend"]');
+    if (!again || !again.scrollIntoView) return;
+    again.scrollIntoView({ block: 'center' });
+    again.focus({ preventScroll: true });
   }
   function showBig(src) {
     let d = document.getElementById('bigPhoto');
@@ -1428,15 +1998,12 @@
   function visitingNow(c) { const nv = newestVisitDay(c.id); return !!nv && (!c.lastVisit || nv > c.lastVisit) && nv >= addDays(state.data.today, -6); }
   function attnOf(c) {
     const d = state.data, s = dueState(c);
-    // 抓BUG第28輪 第二批提交前審查：處理中那筆還沒到量測點時照樣該量測（跟業務卡片同一套：用處理中那筆的日期去算）
-    const pendingMw = visitingNow(c) ? measureDue(activeTrialOf(c.id), newestVisitDay(c.id), d.today) : null;
-    if (pendingMw) return { cls: 'p-red', text: `試作第 ${pendingMw * 7} 天該量測／နှိုင်းယှဉ် ${pendingMw * 7} ရက်မြောက် တိုင်းတာရန်`, rank: 1.5 };
     if (visitingNow(c)) return { cls: 'p-grn', text: `${md(newestVisitDay(c.id))} 拜訪（處理中）／${md(newestVisitDay(c.id))} သွားရောက်မှု（လုပ်ဆောင်နေဆဲ）`, rank: 3 }; // 剛拜訪、還沒處理完：不算逾期
     if (isActive(c) && s === 'late') return { cls: 'p-red', text: `逾期 ${daysBetween(c.nextDue, d.today)} 天／ရက်ကျော် ${daysBetween(c.nextDue, d.today)} ရက်`, rank: 0 };
     if (isActive(c) && s === 'due') return { cls: 'p-yel', text: '今天該回訪', rank: 1 };
+    const quiet = quietText(c);
+    if (quiet) return { cls: 'p-red', text: quiet, rank: 1.5 };
     const t = activeTrialOf(c.id);
-    const mw = measureDue(t, c.lastVisit, d.today);
-    if (mw) return { cls: 'p-red', text: `試作第 ${mw * 7} 天該量測／နှိုင်းယှဉ် ${mw * 7} ရက်မြောက် တိုင်းတာရန်`, rank: 1.5 }; // 第27任：週改天（量測照試作開始日算：第 2、4、8 週＝第 14、28、56 天；緬文照譯稿 E2）
     if (t) { const g = growPhrase(c, d.today); return { cls: 'p-yel', text: trialPillText(t.cat || '試作', g), rank: 2 }; } // 第27任：第幾週改種植第幾天
     if (c.lastVisit && c.lastVisit >= addDays(d.today, -6)) return { cls: 'p-grn', text: `${md(c.lastVisit)} 拜訪／${md(c.lastVisit)} သွားရောက်မှု`, rank: 3 }; // 主管BUG(2號)#11：7 天＝今天往前 6 天（原本 -7 算了 8 天，跟「近 7 天拜訪次數」不一致）
     return null;
@@ -1446,7 +2013,7 @@
      這裡只管「顯示」：排序和「要注意的」篩選看 listAttnOf（＝attnOf，再加上未簽約的店），
      例：20 天前拜訪的推廣農民多了天數標籤，但不會因此變成要注意（第28任）
      老闆 2026-11-20 晚「客戶只要有種植天數一律改為橘色」：帶了種植天數的標籤改用橘色（p-yel，跟試作／推廣進行中那顆同色）；
-     紅色（逾期、該量測）照舊紅色、不加天數 */
+     紅色（逾期、太久沒去）照舊紅色、不加天數 */
   function listPillOf(c) {
     if (isEndedFarmer(c)) return { cls: 'p-end', text: '已結案' + (lastDayOf(c) ? `・${md(lastDayOf(c))} 拜訪` : '') };
     const attn = attnOf(c);
@@ -1464,7 +2031,7 @@
      例：綠色「11/20 拜訪」→ 紅色「未簽約・11/20 拜訪」。已簽約的照舊。緬文照譯稿 A396（沒簽約）。排序、要注意的篩選看 listAttnOf（未簽約也算要注意，見下面） */
   const isUnsignedDealer = c => (c.type === '盤商' || c.type === '種子商') && c.signed !== true && c.status !== '已結束';
   /* 老闆 2026-11-22（抓BUG第18輪 主管3 要他決定）選「算要注意」：未簽約的店也算「要注意的」——預設清單看得到、排在綠標前面。
-     排在逾期（0）、今天該回訪（1）、該量測（1.5）後面，進行中的試作（2）前面；原本就有更緊急提醒的照原本的順序。
+     排在逾期（0）、今天該回訪（1）、太久沒去（1.5）後面，進行中的試作（2）前面；原本就有更緊急提醒的照原本的順序。
      只給清單的篩選、排序用；總覽、日曆等其他地方的 attnOf 不變 */
   const UNSIGNED_RANK = 1.8;
   function listAttnOf(c) {
@@ -1489,7 +2056,7 @@
      客戶清單每一列灰字（類型・作物・地區）改成中緬並行。緬文全部用主管頁原本就有的譯稿字（BI、對照農民 G6、其他 အခြား），不新寫緬文；
      地區名稱還沒有緬文譯稿 → 先跟手機一樣加英文（曼德勒區 Mandalay），緬文待譯 J7。
      例：「推廣農民・Cauliflower／ပန်းဂေါ်ဖီ・Sai Wai Yan -曼德勒區」→「推廣農民／မြှင့်တင် လယ်သမား・Cauliflower／ပန်းဂေါ်ဖီ・Sai Wai Yan -曼德勒區 Mandalay」 */
-  /** 進行中標籤前面的「對照／推廣」也帶緬文（對照＝နှိုင်းယှဉ်，同上面「試作第 N 天該量測」那句的譯稿字） */
+  /** 進行中標籤前面的「對照／推廣」也帶緬文（對照＝နှိုင်းယှဉ်，譯稿 E2 的字） */
   const trialCatMy = cat => (cat === '試作' ? 'နှိုင်းယှဉ်' : BI[cat] || '');
   const trialCatBi = cat => (trialCatMy(cat) ? cat + '／' + trialCatMy(cat) : cat);
   /** 進行中標籤：有種植天數「推廣／緬文 種植第 N 天…」；沒有「推廣中／緬文 進行中緬文」——中文都在斜線前（抓BUG第18輪 主管1：原本「中」黏在緬文後面） */
@@ -1674,7 +2241,7 @@
       <div class="filters">${sel('show', '顯示', [['attn', '要注意的'], ['all', '全部客戶'], ['ended', '已結案的農民'] /* 董事長 2026-12-14：總經理帳號也要看得到已結案的農民 */])}${sel('staff', '業務', staffNames, '全部業務')}${sel('area', '地區', uniq(cs.map(c => c.area)), '全部地區')}`
         + `${sel('type', '類型', ['一般農民', '試作農民', '推廣農民', '盤商', '種子商'].concat(cs.some(c => (c.type || '農民') === '農民' && !c.kind) ? ['農民'] : []), '全部類型') /* 0.5.11 低B：可以只看一般／試作／推廣農民；還有沒分類的舊資料才多一個「農民」 */}`
         + `</div>
-      <span class="sub">要注意的＝逾期、今天該回訪、試作進行中、未簽約的店、7 天內拜訪過<span class="my">သတိပြုရန်＝ရက်လွန်၊ ယနေ့ပြန်လည်သွားရောက်ရန်၊ နှိုင်းယှဉ် လုပ်ဆောင်နေဆဲ၊ စာချုပ်မချုပ်ရသေးသောဆိုင်၊ ၇ ရက်အတွင်း သွားရောက်ပြီး</span></span></div>`;
+      <span class="sub">要注意的＝逾期、今天該回訪、農民超過 ${QUIET_DAYS.farmer} 天沒去、店超過 ${QUIET_DAYS.shop} 天沒去、試作進行中、未簽約的店、7 天內拜訪過<span class="my">သတိပြုရန်＝ရက်လွန်၊ ယနေ့ပြန်လည်သွားရောက်ရန်၊ နှိုင်းယှဉ် လုပ်ဆောင်နေဆဲ၊ စာချုပ်မချုပ်ရသေးသောဆိုင်၊ ၇ ရက်အတွင်း သွားရောက်ပြီး</span></span></div>`;
     const c = custSelected();
     return `<div class="custgrid"><div>${tools}<div id="custList">${renderCustList()}</div></div>
       <div id="custDetail" data-cid="${esc(c ? c.id : '')}">${custDetailHtml()}</div></div>`;
@@ -2005,8 +2572,11 @@
     const isBossAcct = acct => bosses.some(b => b.account === acct);
     const farmers = d.customers.filter(c => (c.type || '農民') === '農民' && c.status !== '已結束').sort((a, b) => String(a.name).localeCompare(String(b.name)));
     const allCust = d.customers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    const first = staff[0] || bosses[0];
-    const f = state.tf || (state.tf = { staff: first ? first.account : '', cid: '', text: '' });
+    // 原本一打開就選好名單第一位，忘了改就派給別人。兩位以上要自己選；只有一位照舊先選好。
+    //   別頁帶過來、打到一半放回來的人照樣先選好；那個人已經不在名單（停用）就當成還沒選（第29任，人性化 A8）
+    const people = staff.concat(bosses), mustPick = people.length >= 2;
+    const f = state.tf || (state.tf = { staff: '', cid: '', text: '' });
+    if (!people.some(person => person.account === f.staff)) f.staff = people.length === 1 ? people[0].account : '';
     const toBoss = isBossAcct(f.staff);
     const openOf = acct => tasks.filter(t => t.status === '待辦' && t.account === acct);
     // 主管自己的任務（總經理派的）：放最上面，按「完成了」
@@ -2016,7 +2586,9 @@
       + `${closedPill(t)}${esc(t.text)}
         <span class="sub">${esc(t.by || '')} ${esc(String(t.at).slice(5, 16))} 派／ပေး</span></span><button class="btn" type="button" data-mytaskdone="${esc(t.id)}">完成了</button></li>`).join('') || '<li class="empty">沒有任務</li>'}</ul>` : '';
     const opt = s => `<option value="${esc(s.account)}"${f.staff === s.account ? ' selected' : ''}>${esc(s.name)}（${esc(s.account)}）</option>`;
-    const custSel = toBoss
+    const custSel = mustPick && !f.staff
+      ? '<select id="tFarmer" aria-label="哪一位農民" disabled><option value="">先選派給誰</option></select>'
+      : toBoss
       ? `<select id="tFarmer" aria-label="哪一位客戶（可以不選）"><option value="">— 不指定客戶／ဖောက်သည် မရွေး —</option>${allCust.map(c => `<option value="${esc(c.id)}"${f.cid === c.id ? ' selected' : ''}`
         + `>${esc(c.name)}｜${esc(c.kind || c.type || '農民')}${c.area ? '｜' + esc(c.area) : ''}</option>`).join('')}</select>`
       : (() => {
@@ -2029,14 +2601,17 @@
         return `<select id="tFarmer" aria-label="哪一位農民"><option value="">${own.length ? '— 不指定農民（一般任務）—／— လယ်သမား မသတ်မှတ်ပါ（သာမန် လုပ်ငန်း）—' :'（這位業務沒有負責的農民）／（ဤဝန်ထမ်းတွင် တာဝန်ယူသော လယ်သမား မရှိပါ）'}</option>`
           + own.map(fo).join('') + '</select>';
       })();
-    const form = staff.length || bosses.length ? `<h3>派出任務</h3><form class="taskform" id="taskForm">
-        <select id="tStaff" aria-label="派給誰">${bosses.length ? `<optgroup label="業務">${staff.map(opt).join('')}</optgroup><optgroup label="主管">${bosses.map(opt).join('')}</optgroup>` : staff.map(opt).join('')}`
+    const pickFirst = mustPick ? `<option value=""${f.staff ? '' : ' selected'}>請選擇派給誰</option>` : '';
+    const form = staff.length || bosses.length ? `<h3>派出任務</h3>${leftHtml()}<form class="taskform" id="taskForm">
+        ${draftBackHtml('task', '任務內容')}
+        <select id="tStaff" aria-label="派給誰">${pickFirst}${bosses.length ? `<optgroup label="業務">${staff.map(opt).join('')}</optgroup>`
+          + `<optgroup label="主管">${bosses.map(opt).join('')}</optgroup>` : staff.map(opt).join('')}`
           + `</select>
         ${custSel}
         <input id="tText" maxlength="200" placeholder="${toBoss ? '任務內容，例如：這週整理 A 區價格、陪新業務跑一趟／လုပ်ငန်း အကြောင်းအရာ၊ ဥပမာ - ဤအပတ် A ဒေသ ဈေးစုရန်၊ ဝန်ထမ်းသစ်နှင့် လိုက်သွားရန်' : '任務內容，例如：送肥料樣品、量株高／လုပ်ငန်း အကြောင်းအရာ၊ ဥပမာ - မြေသြဇာ နမူနာ ပို့ရန်၊ အပင်အမြင့် တိုင်းရန်'}`
           + `" value="${esc(f.text)}">
         <button class="btn" type="submit" id="tAdd">${toBoss ? '派給主管' : '派給業務'}</button>
-        <span class="sub" id="tMsg" aria-live="polite">${esc(state.taskMsg || '')}</span></form>`
+        <span class="${msgClass(state.taskMsg)}" id="tMsg" aria-live="polite">${esc(state.taskMsg || '')}</span></form>`
       : '<p class="empty">還沒有啟用的業務帳號，先在「更多 → 業務帳號」開通。<span class="my">ဖွင့်ထားသော ဝန်ထမ်း အကောင့် မရှိသေးပါ၊ 「နောက်ထပ် → ဝန်ထမ်း အကောင့်」 တွင် အရင်ဖွင့်ပါ။</span></p>';
     const block = (s, canCancel) => {
       const list = openOf(s.account);
@@ -2060,62 +2635,106 @@
         + `${t.role === '主管' ? '（主管／မန်နေဂျာ）' : ''}｜${esc(String(t.doneAt).slice(5, 16))}${t.doneBy === '系統（已拜訪）' ? '（去拜訪後自動完成／သွားရောက်ပြီးနောက် အလိုအလျောက် ပြီးဆုံးမည်）' : ''}`
         + `${t.status === '取消' ? '（' + esc(t.doneBy) + ' 取消／' + esc(t.doneBy) + ' ပယ်ဖျက်）' : ''}</span></li>`).join('') || '<li class="empty">還沒有</li>'}</ul>`;
   }
+  const TASK_OFFLINE_TEXT = '連不上伺服器，請再按一次（不會派成兩條）／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်နှိပ်ပါ（နှစ်ခု ဖြစ်မသွားပါ）';
   function bindTasks() {
+    const leftOf = rid => leftTasks().find(one => one.rid === rid);
+    const againBtn = rid => Array.from($('panel').querySelectorAll('[data-taskagain]')).find(btn => btn.dataset.taskagain === rid);
     const form = $('taskForm');
     if (form) {
       // 0.4.85 高2（第11任 0.4.84 清單）：keep() 原本整個換掉 state.tf，送出時第一步就呼叫 → rid、ridKey 被清，斷線後再按每次都是新代號（後台認不出、派成兩條）
-      // → 只更新三個欄位，原本的 rid、ridKey 留著（內容改了，送出時 ridKey 對不上才換新代號）
+      // → 只更新三個欄位，送出代號和追問的那幾格都留著（內容改了，stampRid 會換新代號）
       const keep = () => {
-        const o = state.tf || {};
-        state.tf = { staff: $('tStaff').value, cid: $('tFarmer').value, text: $('tText').value, rid: o.rid || '', ridKey: o.ridKey || '' };
-        if (o.seenVid) Object.assign(state.tf, { seenVid: o.seenVid, askStaff: o.askStaff, askCid: o.askCid });
+        state.tf = Object.assign({}, state.tf, { staff: $('tStaff').value, cid: $('tFarmer').value, text: $('tText').value });
+        keepTaskDraft();
       };
       ['tFarmer', 'tText'].forEach(id => $(id).addEventListener('input', keep));
       // 換對象（業務 ↔ 主管）時客戶選單不一樣，重畫；原本選的客戶清掉
-      $('tStaff').addEventListener('change', () => { keep(); state.tf.cid = ''; state.taskMsg = ''; render(); });
+      $('tStaff').addEventListener('change', () => { keep(); state.tf.cid = ''; keepTaskDraft(); state.taskMsg = ''; render(); });
       form.addEventListener('submit', async ev => {
-        ev.preventDefault(); keep();
+        ev.preventDefault();
+        keep();
+        if (!state.tf.staff) { warnForm($('tMsg'), '還沒選派給誰，請先選一位業務', $('tStaff')); return; }
         const toBoss = isGM() && (state.data.bossList || []).some(b => b.account === state.tf.staff);
         // 第28任 2026-11-19 董事長：派給業務也可以不選農民（一般任務），原本這裡擋「請選一位農民」
-        if (!state.tf.text.trim()) { $('tMsg').textContent = '請填任務內容／လုပ်ငန်း အကြောင်းအရာ ဖြည့်ပါ'; return; }
-        $('tAdd').disabled = true; $('tMsg').textContent = '送出中…／ပို့နေသည်';
+        if (!state.tf.text.trim()) { warnForm($('tMsg'), '請填任務內容／လုပ်ငန်း အကြောင်းအရာ ဖြည့်ပါ', $('tText')); return; }
+        const person = (state.data.staffList || []).concat(state.data.bossList || []).find(one => one.account === state.tf.staff) || {};
+        const sentTo = person.name ? '已派出給 ' + person.name : '已派出'; // 寫出派給誰，派錯人當場看得出來
+        $('tMsg').className = 'sub';
+        $('tMsg').textContent = '送出中…／ပို့နေသည်';
         // 0.4.66 主管BUG(2號)#4：同一個內容（同人、同農民、同字）重按用同一個送出代號，斷線後再按不會派兩條；內容改了就換新代號
-        const key = state.tf.staff + '|' + state.tf.cid + '|' + state.tf.text.trim();
-        if (!state.tf.rid || state.tf.ridKey !== key) { state.tf.rid = newRid(); state.tf.ridKey = key; }
+        stampRid(state.tf, taskContent(state.tf));
+        markAsked(state.tf);
+        keepTaskDraft(); // 送出代號先記下：斷線後重新整理再派一次，也不會變兩條
         let r;
         // 第26任 老闆裁定「只給現任負責人看」：一般農民任務只能派給負責業務；審核卡帶過來的追問（seenVid）帶 ask，後台准派給拜訪的那位業務
         // 抓BUG第3輪 主管組1：追問帶到任務頁後主管換了業務／農民（改派別的事），原本照樣帶 ask、還把那筆可疑拜訪標「看過」
         //   → 業務和農民都還是追問帶來的那一組才算追問
-        const isAsk = !!(state.tf.seenVid && state.tf.staff === state.tf.askStaff && state.tf.cid === state.tf.askCid);
-        const sentText = state.tf.text.trim(); // 送出的這段：派好後框裡還是它才清（等待時打的下一條留著；抓BUG第26輪 主管8，第29任）
-        try { r = await api({ action: 'taskAdd', staff: state.tf.staff, cid: state.tf.cid, text: sentText, rid: state.tf.rid, ask: isAsk }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再按一次（不會派成兩條）／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်နှိပ်ပါ（နှစ်ခု ဖြစ်မသွားပါ）' }; }
+        const sent = Object.assign({}, state.tf); // 送出的這一條：等的時候主管可能已經在打下一條，結果回來只能動這一條的東西（第30任 整批審查）
+        const isAsk = !!(sent.seenVid && sent.staff === sent.askStaff && sent.cid === sent.askCid);
+        const payload = { action: 'taskAdd', staff: sent.staff, cid: sent.cid, text: sent.text.trim(), rid: sent.rid, ask: isAsk };
+        try { r = await withBusy($('tAdd'), '正在派出…', () => api(payload)); } catch (e) { r = { ok: false, message: TASK_OFFLINE_TEXT }; }
         if (r.ok) {
           setData({ tasks: r.tasks });
-          if (state.tf.text.trim() === sentText) state.tf.text = '';
-          state.tf.rid = '';
-          state.tf.ridKey = '';
-          state.taskMsg = toBoss ? '已派出（主管打開主管網頁「任務」就會看到）／ပေးပို့ပြီး (မန်နေဂျာ ဝဘ် 「လုပ်ငန်း」 တွင် မြင်ရမည်)' : '已派出（業務手機下次同步就會看到）／ပေးပို့ပြီး (ဝန်ထမ်းဖုန်း နောက်တစ်ကြိမ် စင့်ခ်လုပ်လျှင် မြင်ရမည်)';
+          finishDraft('task', sent);
+          if (taskContent(state.tf) === sent.ridKey) Object.assign(state.tf, { text: '', rid: '', ridKey: '' }); // 框裡還是它才清，打好的下一條留著（抓BUG第26輪 主管8，第29任）
+          forgetTaskRid(sent.rid);
+          if (leftOf(sent.rid)) settleLeftTask(sent, r); // 上面「還沒派成」那一條就是它（在框裡又打了一次一樣的）
+          state.taskMsg = toBoss ? sentTo + '（主管打開主管網頁「任務」就會看到）／ပေးပို့ပြီး (မန်နေဂျာ ဝဘ် 「လုပ်ငန်း」 တွင် မြင်ရမည်)'
+            : sentTo + '（業務手機下次同步就會看到）／ပေးပို့ပြီး (ဝန်ထမ်းဖုန်း နောက်တစ်ကြိမ် စင့်ခ်လုပ်လျှင် မြင်ရမည်)';
         }
-        if (r.ok && isAsk) { markSeen(state.tf.seenVid); state.tf.seenVid = ''; state.tf.askStaff = ''; state.tf.askCid = ''; } // 第26任 低風險修正3①：追問的任務真的派出去，那筆可疑拜訪才標「看過」
+        if (r.ok && isAsk) markSeen(sent.seenVid);
+        if (r.ok && isAsk && state.tf.seenVid === sent.seenVid) Object.assign(state.tf, { seenVid: '', askStaff: '', askCid: '' }); // 第26任 低風險修正3①：追問的任務真的派出去，那筆可疑拜訪才標「看過」
         // 第26任 抓BUG第2輪 主管組1（高）：原本 else 接在上一行「成功且是追問」後面 → 一般派任務成功也被蓋成「⚠ 派發失敗」，主管重按就派出兩條。改成只有真的失敗才寫失敗
         if (!r.ok) state.taskMsg = '⚠ ' + (r.message || '派發失敗／မပေးနိုင်ပါ');
+        if (!r.ok && taskContent(state.tf) !== sent.ridKey) { // 框裡已經是下一條：不能叫人「再按一次」，會送錯條
+          settleLeftTask(Object.assign({}, payload, { to: person.name || '', seenVid: isAsk ? sent.seenVid : '' }), r);
+          state.taskMsg = `⚠ 剛才的「${payload.text}」還沒派成，已經放在表單上面，請按「再派一次」（不會派成兩條）`;
+        }
+        keepTaskDraft();
         render();
+        showTip(state.taskMsg, { again: againBtn(sent.rid) || $('tAdd') });
       });
     }
+    $('panel').querySelectorAll('[data-taskagain]').forEach(b => b.addEventListener('click', async () => {
+      const one = leftOf(b.dataset.taskagain);
+      if (!one) return;
+      const payload = { action: 'taskAdd', staff: one.staff, cid: one.cid, text: one.text, rid: one.rid, ask: !!one.ask };
+      let r;
+      sendingLeft.add(one.rid);
+      Array.from($('panel').querySelectorAll('[data-taskdrop]')).filter(btn => btn.dataset.taskdrop === one.rid).forEach(btn => { btn.disabled = true; });
+      try { r = await withBusy(b, '正在派出…', () => api(payload)); } catch (e) { r = { ok: false, message: TASK_OFFLINE_TEXT }; }
+      finally { sendingLeft.delete(one.rid); }
+      if (r.ok) setData({ tasks: r.tasks });
+      if (r.ok && one.seenVid) markSeen(one.seenVid);
+      settleLeftTask(one, r);
+      state.taskMsg = r.ok ? `已派出給 ${one.to}：「${one.text}」` : '⚠ ' + (r.message || '派發失敗／မပေးနိုင်ပါ');
+      render();
+      showTip(state.taskMsg, { again: b });
+    }));
+    $('panel').querySelectorAll('[data-taskdrop]').forEach(b => b.addEventListener('click', () => {
+      const one = leftOf(b.dataset.taskdrop);
+      if (!one || sendingLeft.has(one.rid) || !confirm(`「${one.text}」不派了嗎？會從這裡拿掉，不能復原。
+（如果剛才其實有送到，對方會看到，要到下面的清單取消。）`)) return;
+      settleLeftTask(one, { ok: true });
+      state.taskMsg = '';
+      render();
+    }));
     $('panel').querySelectorAll('[data-taskcancel]').forEach(b => b.addEventListener('click', async () => {
       if (!confirm(biText('確定取消這條任務？對方畫面上會消失。', 'ဤလုပ်ငန်းကို ပယ်ဖျက်မလား။ တစ်ဖက်လူ၏ မျက်နှာပြင်မှ ပျောက်သွားမည်'))) return;
-      b.disabled = true;
       let r;
-      try { r = await api({ action: 'taskCancel', id: b.dataset.taskcancel }); } catch (e) { r = { ok: false, message: '連不上伺服器／ဆာဗာနှင့် ချိတ်မရပါ' }; }
+      try { r = await withBusy(b, '正在取消任務…', () => api({ action: 'taskCancel', id: b.dataset.taskcancel })); } catch (e) {
+        r = { ok: false, message: '連不上伺服器，不確定有沒有取消。請按「重新整理」看這條還在不在，還在就再按一次／ဆာဗာနှင့် ချိတ်မရပါ' };
+      }
       if (r.ok) { setData({ tasks: r.tasks }); state.taskMsg = '已取消／ပယ်ဖျက်ပြီး'; }
       else { if (r.tasks) setData({ tasks: r.tasks }); state.taskMsg = '⚠ ' + (r.message || '取消失敗／ပယ်ဖျက်မှု မအောင်မြင်'); } // 0.4.75（1號主管清單低6）：已經完成的照實說，清單也換成最新的
       render();
+      showTip(state.taskMsg, { again: b });
     }));
     // 主管完成自己的任務：用跟業務手機打勾同一個動作（只能完成自己的）
     $('panel').querySelectorAll('[data-mytaskdone]').forEach(b => b.addEventListener('click', async () => {
-      b.disabled = true;
       let r;
-      try { r = await api({ action: 'taskDone', done: [{ id: b.dataset.mytaskdone, at: Date.now() }] }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再試一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' }; }
+      const done = [{ id: b.dataset.mytaskdone, at: Date.now() }];
+      try { r = await withBusy(b, '正在送出…', () => api({ action: 'taskDone', done })); } catch (e) { r = { ok: false, message: '連不上伺服器，不確定有沒有記到。請再按一次「完成了」，不會重複記／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' }; }
       if (r.ok && (r.done || []).indexOf(b.dataset.mytaskdone) >= 0) {
         // 主管BUG(2號)#10：先在畫面上標完成、重畫（按鈕不會卡灰），再整份重讀；重讀失敗也看得到「已完成」
         // 0.5.18（抓BUG C6）：後台說這條其實已被取消（或別的狀態）→ 照實寫，不說「已完成」（舊後台沒有 states 照舊）
@@ -2124,11 +2743,13 @@
         const t = (state.data.tasks || []).find(x => x.id === b.dataset.mytaskdone); if (t) { t.status = '已完成'; if (fin !== '已完成') t.status = fin; state.dataGen++; }
         state.taskMsg = fin === '取消' ? '這條任務已經被取消了，不用再做／ဤလုပ်ငန်း ပယ်ဖျက်ပြီးသား' : fin === '已完成' ? '已完成／ပြီးပါပြီ' : '這條任務已經是「' + fin + '」／ဤလုပ်ငန်းသည် 「' + fin + '」 ဖြစ်ပြီးသားပါ';
         render();
+        showTip(state.taskMsg);
         load();
         return;
       }
       state.taskMsg = '⚠ ' + (r.message || '沒有完成，請再按一次／မပြီးသေးပါ၊ ထပ်နှိပ်ပါ');
       render();
+      showTip(state.taskMsg, { again: b });
     }));
   }
 
@@ -2154,30 +2775,37 @@
       <div class="body">${briefTexts(b)}
         <div class="stats-box"><b>系統附上的數字</b><div class="pre">${esc(b.stats)}</div></div>
         ${b.reply ? `<div class="answer"><b>總經理回覆</b><span class="sub">（${esc(b.replyBy)} ${esc(String(b.replyAt).slice(5, 16))}）</span><div class="pre">${esc(b.reply)}</div></div>` : ''}
-        ${gm ? `<form class="reply" data-replyform="${esc(b.id)}"><textarea maxlength="1000" placeholder="${b.reply ? '補充回覆給 ' + esc(b.boss) + '（會接在上一則回覆後面，不會蓋掉）／' + esc(b.boss) + ' ထံ ဖြည့်စွက် ပြန်စာ（ယခင် ပြန်စာ နောက်တွင် ဆက်တွဲမည်၊ ဖုံးမသွားပါ）' : '回覆給 ' + esc(b.boss) + '（例如：好，下週先處理 A 區）／' + esc(b.boss) + ' ထံ ပြန်စာ（ဥပမာ - ဟုတ်ကဲ့၊ နောက်အပတ် A ဒေသ အရင်လုပ်ပါမည်）'}`
+        ${gm ? `<form class="reply" data-replyform="${esc(b.id)}">${draftBackHtml('reply:' + b.id, '回覆')}`
+          + `<textarea maxlength="1000" placeholder="${b.reply
+            ? '補充回覆給 ' + esc(b.boss) + '（會接在上一則回覆後面，不會蓋掉）／' + esc(b.boss) + ' ထံ ဖြည့်စွက် ပြန်စာ（ယခင် ပြန်စာ နောက်တွင် ဆက်တွဲမည်၊ ဖုံးမသွားပါ）'
+            : '回覆給 ' + esc(b.boss) + '（例如：好，下週先處理 A 區）／' + esc(b.boss) + ' ထံ ပြန်စာ（ဥပမာ - ဟုတ်ကဲ့၊ နောက်အပတ် A ဒေသ အရင်လုပ်ပါမည်）'}`
           + `" aria-label="回覆">${esc((state.replyDraft || {})[b.id] || '')}</textarea>
-          <button class="btn" type="submit">送出回覆</button></form>` : ''}
+          <button class="btn" type="submit" data-replysend="${esc(b.id)}">送出回覆</button>${reloginBtn()}</form>` : ''}
       </div></details>`;
   }
   function renderBriefs() {
     const d = state.data, gm = isGM();
     const list = d.briefs || [];
     if (!d.briefReady) return '<p class="err">試算表還沒有「主管匯報」分頁，請管理員在試算表按「農業CRM → 第一次安裝／升級」一次。<span class="my">Sheet တွင် 「မန်နေဂျာ အစီရင်ခံစာ」 စာမျက်နှာ မရှိသေးပါ၊ စီမံသူကို Sheet တွင် 「စိုက်ပျိုးရေးCRM → ပထမအကြိမ် တပ်ဆင်／အပ်ဒိတ်」 တစ်ကြိမ် နှိပ်ခိုင်းပါ။</span></p>';
-    const msg = state.briefMsg ? `<p class="sub" role="status">${esc(state.briefMsg)}</p>` : '';
+    const said = state.briefMsg === fixedWarn ? '' : state.briefMsg;
+    const msg = (said ? `<p class="${msgClass(said)}" role="status">${esc(said)}</p>` : '') + (gm ? '' : reloginBtn());
     if (gm) return msg + `<h3>全部匯報 <span class="sub">（${list.filter(b => !b.read).length} 份未讀；打開就算看過）<span class="my">（${list.filter(b => !b.read).length} ခု မဖတ်ရသေး၊ ဖွင့်ကြည့်လျှင် ဖတ်ပြီးဟု မှတ်မည်）</span></span></h3>`
       + (list.map(b => briefItem(b, true)).join('') || '<p class="empty">還沒有</p>');
     const bf = state.bf || (state.bf = { text: '', rid: '', sentText: '' });
     // 送出後沒收到確認（sentText 有值）：內容鎖住不能改，只能用同一個送出代號再送一次確認；
     // 要改內容就按「放棄確認、改成新的一份」（舊的那份可能已經送到）（GPT-6.1 R8-05）
     const pending = !!bf.sentText;
+    const unsure = pending && !state.briefSending; // 送出途中換分頁再回來：還在等後台，不說「沒有收到確認」（第29任，人性化 A5）
     return `<h3>寫匯報給總經理</h3><form class="briefform" id="briefForm">
         <p class="sub">寫這段期間做了什麼、遇到什麼問題、需要總經理什麼支援。系統會自動附上數字（拜訪次數、試作成功／失敗、任務、逾期回訪），期間從你上一次匯報的隔天到今天（第一次＝最近 7 天）。送出後會寄通知信給總經理。<span class="my">ဤကာလအတွင်း လုပ်ခဲ့သည်များ၊ ကြုံရသည့် ပြဿနာများနှင့် အထွေထွေမန်နေဂျာထံမှ လိုအပ်သည့် အကူအညီများ ရေးပါ။ စနစ်က ကိန်းဂဏန်းများ（သွားရောက်မှု အကြိမ်၊ နှိုင်းယှဉ် အောင်မြင်／မအောင်မြင်၊ လုပ်ငန်း၊ ရက်ကျော် ပြန်သွားရန်）ကို အလိုအလျောက် ထည့်ပေးမည်၊ ကာလမှာ ယခင် အစီရင်ခံစာ နောက်တစ်ရက်မှ ယနေ့အထိ ဖြစ်သည်（ပထမအကြိမ်＝နောက်ဆုံး ၇ ရက်）။ ပို့ပြီးလျှင် အထွေထွေမန်နေဂျာထံ အကြောင်းကြားစာ ပို့မည်။</span></p>
-        ${pending ? '<p class="err" role="status">上一次送出沒有收到確認，內容先鎖住；請按「再送一次確認」（不會變成兩份）。<span class="my">ယခင်တစ်ကြိမ် ပို့မှု အတည်ပြုချက် မရသေး၍ စာကို သော့ခတ်ထားသည်၊ 「ထပ်ပို့ပြီး အတည်ပြု」 ကို နှိပ်ပါ（နှစ်စောင် ဖြစ်မသွားပါ）။</span></p>' : ''}`
+        ${pending ? '' : draftBackHtml('brief', '匯報')}
+        ${unsure ? '<p class="err" role="status">上一次送出沒有收到確認，內容先鎖住；請按「再送一次確認」（不會變成兩份）。'
+          + '<span class="my">ယခင်တစ်ကြိမ် ပို့မှု အတည်ပြုချက် မရသေး၍ စာကို သော့ခတ်ထားသည်၊ 「ထပ်ပို့ပြီး အတည်ပြု」 ကို နှိပ်ပါ（နှစ်စောင် ဖြစ်မသွားပါ）။</span></p>' : ''}`
           + `
         <textarea id="bText" maxlength="2000" placeholder="例如：這週 A 區拜訪 12 次，U Myo Min 試作成功；B 區兩位農民缺肥料，需要總經理同意先送樣品。" aria-label="匯報內容"${pending ? ' readonly' : ''}`
           + `>${esc(pending ? bf.sentText : bf.text)}</textarea>
-        <button class="btn primary" type="submit" id="bSend">${pending ? '再送一次確認' : '送出匯報'}</button>
-        ${pending ? '<button class="btn" type="button" id="bNew">放棄確認、改成新的一份</button>' : ''}</form>` + msg +
+        <button class="btn primary" type="submit" id="bSend">${unsure ? '再送一次確認' : '送出匯報'}</button>
+        ${unsure ? '<button class="btn" type="button" id="bNew">放棄確認、改成新的一份</button>' : ''}</form>` + msg +
       `<h3>我送出的匯報</h3>` + (list.map(b => briefItem(b, false)).join('') || '<p class="empty">還沒有</p>');
   }
   /** 標已讀／回覆後的未讀數：後台有回 briefUnread 就用；舊後台沒回就用清單自己算（清單已含 100 份以外的舊未讀） */
@@ -2188,23 +2816,46 @@
     if (form) bindBriefForm(form);
     bindBriefToggles();
     bindReplyForms();
+    $('panel').querySelectorAll('[data-relogin]').forEach(b => b.addEventListener('click', relogin));
+  }
+  /** 沒寫內容就按送出：紅字寫在匯報那一行和底部提示條，開始打字就收起來 */
+  function warnBrief(why) {
+    state.briefMsg = why;
+    fixedWarn = '';
+    render();
+    warnForm(Array.from($('panel').querySelectorAll('p[role="status"]')).pop(), why);
+  }
+  /** 匯報、回覆送完：重畫、寫結果。失敗時要再按的那顆（pressed）不能被紅字蓋住；匯報多一顆「放棄確認」在它下面，一起看得到 */
+  function tellBrief(r, pressed) {
+    const expired = r.code === 'BAD_LOGIN';
+    if (expired) state.loginExpired = true;
+    render();
+    showTip(state.briefMsg, { relogin: expired, again: pressed && pressed.id === 'bSend' && $('bNew') ? $('bNew') : pressed });
   }
   function bindBriefForm(form) {
-      $('bText').addEventListener('input', () => { if (!state.bf.sentText) state.bf.text = $('bText').value; });
+      $('bText').addEventListener('input', () => { if (!state.bf.sentText) state.bf.text = $('bText').value; keepBriefDraft(); });
       if ($('bNew')) $('bNew').addEventListener('click', () => {
         if (!confirm(biText('上一份可能已經送到總經理那邊。確定要改成新的一份？（之後送出會是另一份匯報）', 'ယခင်တစ်စောင် ရောက်ပြီးဖြစ်နိုင်သည်။ အသစ်တစ်စောင် ပြောင်းရေးမလား'))) return;
-        state.bf = { text: state.bf.sentText, rid: '', sentText: '' }; state.briefMsg = ''; render();
+        state.bf = { text: state.bf.sentText, rid: '', sentText: '' }; state.briefMsg = ''; keepBriefDraft(); render();
       });
       form.addEventListener('submit', async ev => {
         ev.preventDefault();
         const text = (state.bf.sentText || $('bText').value).trim();
-        if (!text) { state.briefMsg = '請先寫匯報內容／အစီရင်ခံစာ ရေးပါ'; render(); return; }
+        if (!text) { warnBrief('請先寫匯報內容／အစီရင်ခံစာ ရေးပါ'); return; }
+        const wasUnsure = !!state.bf.sentText; // 這次是「再送一次確認」：上一次可能已經送到了
         // 同一份內容重送用同一個送出代號，網路斷掉再按一次也不會變成兩份；送出時把內容一起記住（鎖住不能改）
-        if (!state.bf.rid) state.bf.rid = newRid();
+        if (!state.bf.rid) state.bf.rid = nextBriefRid(state.bf, text);
         state.bf.sentText = text;
-        $('bSend').disabled = true; $('bSend').textContent = '送出中…／ပို့နေသည်';
+        const sent = { rid: state.bf.rid, text };
+        keepBriefDraft(); // 送出代號先記下：送到一半重新整理、登出，回來再送也是同一份（第29任，人性化 A9）
+        state.briefSending = true;
+        $('bText').readOnly = true; // 等的時候再打的字存不進這一份，先鎖住
+        if ($('bNew')) $('bNew').disabled = true; // 「改成新的一份」也先不能按：按了再打的字，會被晚到的「已送出」清掉
         let r;
-        try { r = await api({ action: 'briefAdd', text: text, rid: state.bf.rid }); } catch (e) { r = { ok: false, message: '連不上伺服器，請按「再送一次確認」（不會變成兩份）／ဆာဗာနှင့် ချိတ်မရပါ၊ 「ထပ်ပို့ပြီး အတည်ပြု」 ကို နှိပ်ပါ（နှစ်စောင် ဖြစ်မသွားပါ）' }; }
+        try { r = await withBusy($('bSend'), '正在送出…', () => api({ action: 'briefAdd', text: text, rid: sent.rid })); } catch (e) {
+          r = { ok: false, message: '連不上伺服器，請按「再送一次確認」（不會變成兩份）／ဆာဗာနှင့် ချိတ်မရပါ၊ 「ထပ်ပို့ပြီး အတည်ပြု」 ကို နှိပ်ပါ（နှစ်စောင် ဖြစ်မသွားပါ）' };
+        } finally { state.briefSending = false; }
+        if (r.ok || r.code === 'RID_CONFLICT') finishDraft('brief', sent); // 撞號＝這個代號後台早就收過一份
         if (r.ok) {
           setData({ briefs: r.briefs }); state.bf = { text: '', rid: '', sentText: '' };
           // 只有確定寄出才說「已通知」；沒寄出、或重送時伺服器也不知道寄了沒，都照實說（R8-06）
@@ -2216,10 +2867,16 @@
           state.briefMsg = '⚠ ' + r.message;
         } else {
           // 明確沒處理（忙碌、內容不對、還沒升級）：解開可以改；其他（斷線、伺服器出錯）可能已經存了：維持鎖住
-          if (['BUSY', 'BAD_BRIEF', 'NOT_READY', 'BAD_LOGIN', 'NOT_ALLOWED'].indexOf(r.code) >= 0) state.bf = { text: text, rid: '', sentText: '' };
-          state.briefMsg = '⚠ ' + (r.message || '沒有送出／မပို့ရသေးပါ');
+          // 「再送一次確認」時後台說忙碌、登入過期：只代表這一次沒處理，上一次可能已經存了 → 照樣鎖住、留著送出代號，
+          //   不然解開後再送就是新的一份，總經理會收到兩份一樣的（第29任，人性化 A9）
+          if (!wasUnsure && ['BUSY', 'BAD_BRIEF', 'NOT_READY', 'BAD_LOGIN', 'NOT_ALLOWED'].indexOf(r.code) >= 0) {
+            // 代號留著給同一段字用：另一個分頁可能也放回了這一份，換了代號兩邊各送一次就變兩份（第30任，Neon 第1輪 1）
+            state.bf = { text: text, rid: '', sentText: '', next: { rid: state.bf.rid, ridKey: text } };
+          }
+          state.briefMsg = r.code === 'BAD_LOGIN' ? loginExpiredText() : '⚠ ' + (r.message || '沒有送出／မပို့ရသေးပါ');
         }
-        render();
+        if (r.code !== 'BAD_LOGIN') keepBriefDraft(); // 登入過期的，loginExpiredText 已經存好，再存會把半份排到別頁的整份前面
+        tellBrief(r, $('bSend'));
       });
   }
   function bindBriefToggles() {
@@ -2242,24 +2899,30 @@
   function bindReplyForms() {
     $('panel').querySelectorAll('[data-replyform]').forEach(f => {
       const id = f.dataset.replyform, ta = f.querySelector('textarea');
-      ta.addEventListener('input', () => { (state.replyDraft || (state.replyDraft = {}))[id] = ta.value; });
+      ta.addEventListener('input', () => { (state.replyDraft || (state.replyDraft = {}))[id] = ta.value; keepReplyDraft(id); });
       f.addEventListener('submit', async ev => {
         ev.preventDefault();
-        if (!ta.value.trim()) { state.briefMsg = '請先寫回覆內容／ပြန်စာ အကြောင်းအရာ အရင်ရေးပါ'; render(); return; }
-        f.querySelector('button').disabled = true;
+        if (!ta.value.trim()) { warnBrief('請先寫回覆內容／ပြန်စာ အကြောင်းအရာ အရင်ရေးပါ'); return; }
         // 0.4.88 中1：重送判斷改用送出代號 rid（同匯報、派任務）。同一段內容重按用同一個 rid（網路斷掉再按不會變兩段）；內容改了就換新 rid。
         // 原本後台用「跟上一則最後一行一樣」判斷重送，總經理補一句一樣的話會被吞掉、畫面卻寫已回覆
-        const text = ta.value.trim(), rr = state.replyRid || (state.replyRid = {});
-        if (!rr[id] || rr[id].text !== text) rr[id] = { rid: newRid(), text: text };
+        const text = ta.value.trim(), box = replyBox(id);
+        stampRid(box, text);
+        markAsked(box);
+        keepReplyDraft(id); // 送出代號一起記下（第29任，人性化 A9）
         let r;
-        try { r = await api({ action: 'briefReply', id: id, text: text, rid: rr[id].rid }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再試一次（不會變成兩段）／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ（နှစ်ပိုင်း ဖြစ်မသွားပါ）' }; }
+        try { r = await withBusy(f.querySelector('button'), '正在送出…', () => api({ action: 'briefReply', id: id, text: text, rid: box.asked.rid })); } catch (e) {
+          r = { ok: false, message: '連不上伺服器，請再試一次（不會變成兩段）／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ（နှစ်ပိုင်း ဖြစ်မသွားပါ）' };
+        }
         if (r.ok) {
           setData({ briefs: r.briefs, briefUnread: briefUnreadOf(r) });
-          delete state.replyDraft[id];
-          delete rr[id];
+          finishDraft('reply:' + id, { rid: box.asked.rid, text });
+          const typed = (state.replyDraft || {})[id];
+          if (!typed || typed.trim() === text) delete state.replyDraft[id]; // 等的時候又接著打的字留著
+          delete state.replyRid[id];
           state.briefMsg = '已回覆';
-        } else state.briefMsg = '⚠ ' + (r.message || '回覆失敗／ပြန်စာ ပို့မရပါ');
-        render();
+        } else state.briefMsg = r.code === 'BAD_LOGIN' ? loginExpiredText() : '⚠ ' + (r.message || '回覆失敗／ပြန်စာ ပို့မရပါ');
+        if (r.code !== 'BAD_LOGIN') keepReplyDraft(id); // 同匯報：登入過期的已經存好了
+        tellBrief(r, f.querySelector('button'));
       });
     });
   }
@@ -2318,9 +2981,9 @@
       const now = fixes[x.my];
       return `<li data-mfrow="${i}"><b>${esc(x.zh.join('｜') || '（找不到旁邊的中文）')}</b> <span class="sub">${esc(x.where.join('、'))}</span>`
         + `<div class="sub">原本（မူရင်း）：<span lang="my" data-nomyfix>${esc(x.my)}</span></div>`
-        + `${now ? `<div>改成（ပြင်ဆင်ချက်）：<b lang="my" data-nomyfix>${esc(now)}</b> <button class="btn" type="button" data-mfundo="${i}">還原<span class="my">ပြန်ယူမည်</span></button></div>` : ''}`
+        + `${now ? `<div>改成（ပြင်ဆင်ချက်）：<b lang="my" data-nomyfix>${esc(now)}</b> <button class="btn" type="button" data-mfundo="${esc(x.my)}">還原<span class="my">ပြန်ယူမည်</span></button></div>` : ''}`
         + `<details class="stfix"><summary>✎ 改緬文<span class="my">မြန်မာစာ ပြင်</span></summary><textarea data-mfin lang="my" rows="2" maxlength="300" aria-label="改好的緬文">${esc(now || x.my)}</textarea>`
-        + ` <button class="btn" type="button" data-mfsave="${i}">存<span class="my">သိမ်းမည်</span></button> <span class="sub" data-mfmsg></span></details></li>`;
+        + ` <button class="btn" type="button" data-mfsave="${esc(x.my)}">存<span class="my">သိမ်းမည်</span></button> <span class="sub" data-mfmsg></span></details></li>`;
     }).join('');
     return count + `<ul class="list">${rows || '<li class="empty">沒有符合的句子</li>'}</ul>`;
   }
@@ -2336,23 +2999,32 @@
       <label><input type="checkbox" id="mfFixed"${f.fixed ? ' checked' : ''}> 只看改過的<span class="my">ပြင်ထားသည်များသာ ကြည့်မည်</span></label></p>
       <p class="sub" id="mfMsg" aria-live="polite">${esc(f.msg || '')}</p><div id="mfList">${renderMyFixRows()}</div></section>`;
   }
+  /* 按鈕上記的是那一句緬文，不是第幾列：存檔途中搜尋，列的順序會變，「正在存檔」才不會跑到別句上（第30任 整批審查） */
   function bindMyFixRows(root) {
-    root.querySelectorAll('[data-mfsave]').forEach(b => b.addEventListener('click', () => saveMyFix(Number(b.dataset.mfsave), false)));
-    root.querySelectorAll('[data-mfundo]').forEach(b => b.addEventListener('click', () => saveMyFix(Number(b.dataset.mfundo), true)));
+    const rowOf = btn => Number(btn.closest('[data-mfrow]').dataset.mfrow);
+    root.querySelectorAll('[data-mfsave]').forEach(btn => btn.addEventListener('click', () => saveMyFix(rowOf(btn), false)));
+    root.querySelectorAll('[data-mfundo]').forEach(btn => btn.addEventListener('click', () => saveMyFix(rowOf(btn), true)));
+  }
+  function redrawMyFixRows() {
+    const list = $('mfList');
+    list.innerHTML = renderMyFixRows();
+    bindMyFixRows(list);
+    repaintBusy();
   }
   function bindMyFix() {
     const rl = $('mfReload'); if (rl) rl.addEventListener('click', () => { state.myList = null; render(); });
     const q = $('mfQ'), fx = $('mfFixed'), list = $('mfList');
-    if (q) q.addEventListener('input', () => { state.mf.q = q.value; list.innerHTML = renderMyFixRows(); bindMyFixRows(list); });
-    if (fx) fx.addEventListener('change', () => { state.mf.fixed = fx.checked; list.innerHTML = renderMyFixRows(); bindMyFixRows(list); });
+    if (q) q.addEventListener('input', () => { state.mf.q = q.value; redrawMyFixRows(); });
+    if (fx) fx.addEventListener('change', () => { state.mf.fixed = fx.checked; redrawMyFixRows(); });
     if (list) bindMyFixRows(list);
   }
   /* 存檔失敗：除了那一列，也寫在上方的提示列。等後台回來的時候主管可能在搜尋框打字、清單重畫過，
      那一列已經不在畫面上，只寫那裡會看不到（抓BUG第16輪 主管4） */
-  function showMyFixFail(rowMsg, text) {
+  function showMyFixFail(rowMsg, text, pressed) {
     if (rowMsg) rowMsg.textContent = text;
     state.mf.msg = '沒有存成功：' + text;
     const top = $('mfMsg'); if (top) top.textContent = state.mf.msg;
+    showTip(state.mf.msg, { bad: true, again: pressed });
   }
   async function saveMyFix(i, undo) {
     const it = (state.mfShown || [])[i], row = document.querySelector(`[data-mfrow="${i}"]`);
@@ -2361,14 +3033,19 @@
     const to = undo ? '' : String(ta ? ta.value : '').trim();
     if (!undo && !to) { if (msg) msg.textContent = '內容不能空白（要改回原本的字請按「還原」）'; return; }
     row.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    let r; try { r = await api({ action: 'myFixSet', from: it.my, to }); } catch (e) { r = null; }
+    const pressed = row.querySelector(undo ? '[data-mfundo]' : '[data-mfsave]');
+    let r;
+    try { r = await withBusy(pressed, undo ? '正在還原…' : '正在存檔，請稍候…', () => api({ action: 'myFixSet', from: it.my, to })); } catch (e) {
+      r = { ok: false, message: '連不上伺服器，請再按一次（重複按沒有關係）' };
+    }
     row.querySelectorAll('button').forEach(b => { b.disabled = false; });
-    if (!r || !r.ok) { showMyFixFail(msg, (r && r.message) || '沒有存成功，請再試一次'); return; }
+    if (!r || !r.ok) { showMyFixFail(msg, (r && r.message) || '沒有存成功，請再試一次', pressed); return; }
     setData({ myFixes: r.myFixes }); // 走 setData：資料版本加一，存檔前就發出的重讀晚到時會被擋掉、不蓋回舊字（抓BUG第25輪 主管5，第29任）
     if (window.FarmMyFix) window.FarmMyFix.set(r.myFixes, true);
     state.mf.msg = undo ? '已還原成原本的字／မူရင်းစာသားသို့ ပြန်ယူပြီးပြီ'
       : '已存好；手機下次同步後也會換成新的字／သိမ်းပြီးပြီ၊ ဖုန်း နောက်တစ်ကြိမ် စင့်ခ်လုပ်ပြီးနောက် စာသားအသစ်သို့ ပြောင်းသွားမည်';
     render();
+    showTip(state.mf.msg);
   }
   /*
    * AI 診斷（第28任 2026-11-21 董事長：「加入 Claude 跟 OpenAI API KEY 功能，讓網頁可以自己除錯」，選「AI 診斷助手」、預設 Claude、每月上限 10 美元）。
@@ -2465,14 +3142,29 @@
   const admKindMy = kind => (kind === '對照農民' ? 'နှိုင်းယှဉ် လယ်သမား' : BI[kind] || '');
   const admState = () => state.adm || (state.adm = { q: '', open: '', list: null, hist: {}, msg: '', msgMy: '' });
   async function loadAdminList(afterChange) {
-    const a = admState();
+    const a = admState(), asked = a.msg;
     let r; try { r = await api({ action: 'admin', op: 'list' }); } catch (e) { r = null; }
     // 已經讀好的名單，背景重讀失敗就保留舊的（不整段換成「名單讀取失敗」；抓BUG第26輪 主管4，第29任）。
     // 剛存檔、刪除、還原之後那次重讀（afterChange）失敗時，舊名單確定不是最新，要標明＋給重試（獨立審查抓到；新字待譯 J16）
-    if (r && r.ok) { a.list = r; a.listNote = ''; }
+    if (r && r.ok) {
+      a.list = r;
+      a.listNote = '';
+      admCheckGone(a);
+      if (asksReload(asked) && a.msg === asked) admReloaded(a);
+    }
     else if (!(a.list && a.list.ok)) a.list = { ok: false, message: (r && r.message) || '讀取失敗，請按重新整理' };
     else if (afterChange) a.listNote = (r && r.message) || '讀取失敗';
     if (state.tab === 'admin') render();
+  }
+  /** 紅字叫人按「重新整理」看結果，名單重讀到了 → 等打開那位的拜訪也讀到，就把紅字換掉（第29任，人性化 A4） */
+  async function admReloaded(a) {
+    const told = a.msg;
+    if (await a.histWait === false || a.msg !== told) return; // 拜訪沒讀到：還不能說「已重新讀取」
+    a.msg = '';
+    a.msgMy = '';
+    if (state.tab !== 'admin') return;
+    admShowMsg(a);
+    showTip(RELOADED);
   }
   async function loadAdminHistory(cid, force) {
     const a = admState();
@@ -2491,6 +3183,7 @@
     a.histFail = a.histFail || {};
     if (r && r.ok) { a.hist[cid] = r.visits || []; delete a.histFail[cid]; } else if (!a.hist[cid]) a.histFail[cid] = (r && r.message) || '讀取失敗';
     if (state.tab === 'admin' && a.open === cid) render();
+    return !!(r && r.ok);
   }
   /** 一顆會送到後台的按鈕 */
   function admBtn(op, arg, label, valId, danger) {
@@ -2530,7 +3223,7 @@
     const visitHtml = visitFail ? `<p class="err">拜訪讀取失敗：${esc(visitFail)}<span class="my">သွားရောက်မှု ဖတ်၍မရပါ - ${esc(visitFail)}</span></p><button type="button" class="btn" data-admretry="hist" data-cid="${esc(id)}">重試<span class="my">ထပ်မံကြိုးစားရန်</span></button>`
       : !visits ? `<p class="sub">${admMy('拜訪讀取中…', 'သွားရောက်မှု ဖတ်နေသည်…')}</p>`
       : !visits.length ? `<p class="sub">${admMy('沒有拜訪紀錄', 'သွားရောက်မှု မှတ်တမ်း မရှိပါ')}</p>`
-      : visits.slice().reverse().map(v => `<div class="admrow"><span>${esc(v.time || '')}・${esc(v.staff || '')}・${esc(v.cat || '')}</span>
+      : visits.slice().reverse().map(v => `<div class="admrow admitem"><span>${esc(v.time || '')}・${esc(v.staff || '')}・${esc(v.cat || '')}</span>
         <input type="date" id="admVd_${esc(v.id)}" value="${esc(String(v.time || '').slice(0, 10))}" aria-label="拜訪日期／သွားရောက်သည့် ရက်စွဲ">${admBtn('visitDate', { vid: v.id }, admMy('改日期', 'ရက်စွဲ ပြင်မည်'), 'admVd_' + v.id)}
         ${admBtn('visitDelete', { vid: v.id }, admMy('刪除這筆拜訪', 'ဤသွားရောက်မှု ဖျက်မည်'), '', true)}</div>`).join('');
     // 基本資料：一欄一個框＋存（第28任 董事長「資料管理裡面農民的資料可以刪除跟更改」）
@@ -2545,7 +3238,7 @@
         <label>${admLabel('種植日期')} <input type="date" id="admP_${esc(id)}" value="${esc(c.plantDate || '')}"></label>${admBtn('plantDate', { cid: id }, admSave('種植日期'), 'admP_' + id)}</div>
       ${trialHtml}
       <h4>${admMy('拜訪', 'သွားရောက်မှု')}</h4>${visitHtml}
-      <div class="admrow">${admBtn('custDelete', { cid: id }, admMy('刪除這位客戶（可以還原）', 'ဤဖောက်သည် ဖျက်မည်（ပြန်ယူနိုင်သည်）'), '', true)}</div>
+      <div class="admrow admitem">${admBtn('custDelete', { cid: id }, admMy('刪除這位客戶（可以還原）', 'ဤဖောက်သည် ဖျက်မည်（ပြန်ယူနိုင်သည်）'), '', true)}</div>
     </div>`;
   }
   /*
@@ -2594,7 +3287,7 @@
   function admPeopleRows(l) {
     const people = (l && l.people) || [];
     if (!people.length) return `<p class="sub">${admMy('沒有可以管理的帳號', 'စီမံနိုင်သော အကောင့် မရှိပါ')}</p>`;
-    return people.map(p => `<div class="admrow"><span>${esc(p.name)}（${esc(p.account)}・${esc(p.role)}${p.active ? '' : '・停用'}）${p.active ? '' : '<span class="my">ပိတ်ထား</span>'}</span>
+    return people.map(p => `<div class="admrow admitem"><span>${esc(p.name)}（${esc(p.account)}・${esc(p.role)}${p.active ? '' : '・停用'}）${p.active ? '' : '<span class="my">ပိတ်ထား</span>'}</span>
       <input id="admN_${esc(p.account)}" value="${esc(p.name)}" maxlength="40" aria-label="新名字／နာမည်အသစ်">${admBtn('staffRename', { account: p.account }, admMy('改名字', 'နာမည် ပြင်မည်'), 'admN_' + p.account)}
       ${admBtn('staffDelete', { account: p.account }, admMy('刪除帳號', 'အကောင့် ဖျက်မည်'), '', true)}</div>`).join('');
   }
@@ -2604,11 +3297,11 @@
     if (!l) return '';
     // 每一筆：還原、確定刪除（董事長「這邊要多一個確定刪除的按鈕，按下去就確定刪除了」）
     const restore = admMy('還原', 'ပြန်ယူမည်'), purge = admMy('確定刪除', 'အပြီးဖျက်မည်');
-    const c = l.customers.map(x => `<div class="admrow"><span>${admMy('客戶', 'ဖောက်သည်')} ${esc(x.name)}（${esc(x.cid)}・${esc(x.type)}・${esc(x.staff)}）<small>${esc(x.mark)}</small></span>`
+    const c = l.customers.map(x => `<div class="admrow admitem"><span>${admMy('客戶', 'ဖောက်သည်')} ${esc(x.name)}（${esc(x.cid)}・${esc(x.type)}・${esc(x.staff)}）<small>${esc(x.mark)}</small></span>`
       + `${admBtn('custRestore', { cid: x.cid }, restore)}${admBtn('custPurge', { cid: x.cid }, purge, '', true)}</div>`);
-    const v = l.visits.map(x => `<div class="admrow"><span>${admMy('拜訪', 'သွားရောက်မှု')} ${esc(x.at)}・${esc(x.name)}・${esc(x.staff)}<small>${esc(x.mark)}</small></span>`
+    const v = l.visits.map(x => `<div class="admrow admitem"><span>${admMy('拜訪', 'သွားရောက်မှု')} ${esc(x.at)}・${esc(x.name)}・${esc(x.staff)}<small>${esc(x.mark)}</small></span>`
       + `${admBtn('visitRestore', { vid: x.vid }, restore)}${admBtn('visitPurge', { vid: x.vid }, purge, '', true)}</div>`);
-    const s = l.staff.map(x => `<div class="admrow"><span>${admMy('帳號', 'အကောင့်')} ${esc(x.name)}（${esc(x.account)}）<small>${esc(x.mark)}</small></span>`
+    const s = l.staff.map(x => `<div class="admrow admitem"><span>${admMy('帳號', 'အကောင့်')} ${esc(x.name)}（${esc(x.account)}）<small>${esc(x.mark)}</small></span>`
       + `${admBtn('staffRestore', { account: x.account }, restore)}${admBtn('staffPurge', { account: x.account }, purge, '', true)}</div>`);
     const all = c.concat(v, s);
     return all.length ? all.join('') : `<p class="sub">${admMy('沒有刪除的資料', 'ဖျက်ထားသော ဒေတာ မရှိပါ')}</p>`;
@@ -2646,6 +3339,65 @@
     staffRename: biText('改名字後，這個人名下的客戶、拜訪會一起換成新名字，他的手機會登出、要重新登入。確定？',
       'နာမည် ပြင်ပြီးနောက် ၎င်းတာဝန်ယူထားသော ဖောက်သည်နှင့် သွားရောက်မှုများအားလုံး နာမည်အသစ်သို့ အတူတူ ပြောင်းသွားမည်ဖြစ်ပြီး ၎င်း၏ ဖုန်းမှ အကောင့်ထွက်သွားကာ ပြန်ဝင်ရမည်။ သေချာပါသလား။'),
   };
+  /* 刪除的確認視窗寫清楚是誰（第29任，人性化 A6）：名單一長很容易按到隔壁那位，原本只寫「這位客戶」「這筆拜訪」，看不出按錯。
+     第一行【名字（編號或帳號）】或【名字｜時間 拜訪】，第二行寫會一起不見的東西，後面才是原本那段中文和緬文 */
+  const admVisitTitle = (name, at) => `${name || '客戶'}｜${String(at || '').slice(0, 16)} 拜訪`;
+  const admIdTitle = (name, id) => `${name || '（沒有名字）'}（${id}）`;
+  const admFind = (rows, key, value) => (rows || []).find(row => row[key] === value) || {};
+  function admTargetTitle(op, arg) {
+    const a = admState(), list = a.list || {};
+    if (op === 'visitDelete') return admVisitTitle(custOf(a.open).name, admFind(a.hist[a.open], 'id', arg.vid).time);
+    if (op === 'visitPurge') { const visit = admFind(list.visits, 'vid', arg.vid); return admVisitTitle(visit.name, visit.at); }
+    if (op === 'custDelete') return admIdTitle(custOf(arg.cid).name, arg.cid);
+    if (op === 'custPurge') return admIdTitle(admFind(list.customers, 'cid', arg.cid).name, arg.cid);
+    const people = op === 'staffPurge' ? list.staff : list.people;
+    return admIdTitle(admFind(people, 'account', arg.account).name, arg.account);
+  }
+  /** 會一起不見的東西。後台刪客戶時把他還沒做的任務改成取消，還原客戶只還原客戶和拜訪（Code.gs adminCustDelete_、adminCustRestore_） */
+  function admTargetMore(op, arg) {
+    const a = admState();
+    if (op === 'custDelete') {
+      const visits = a.hist[arg.cid];
+      const tasks = (state.data.tasks || []).filter(task => task.status === '待辦' && task.cid === arg.cid).length;
+      return (visits ? `他的 ${visits.length} 筆拜訪會一起看不到；` : '他的拜訪會一起看不到；')
+        + `還沒完成的任務${tasks ? ' ' + tasks + ' 條' : ''}也會一起取消，之後還原客戶，任務不會回來。`;
+    }
+    if (op === 'custPurge') {
+      // 後台會把他的拜訪全部拿掉，連之前單獨刪除、還能還原的也一起。已刪除的客戶後台不給筆數 →
+      //   刪客戶時看到的（goneVisits）＋名單裡單獨刪除的；寫「至少」，因為之後手機可能還有補傳
+      const gone = (a.goneVisits || {})[arg.cid], alone = ((a.list || {}).visits || []).filter(visit => visit.cid === arg.cid).length;
+      if (!gone) return '他全部的拜訪會一起刪掉，不能還原（這裡看不到有幾筆，想先看內容請先按「還原」）。';
+      const before = alone ? `，其中 ${alone} 筆是之前單獨刪除的` : '';
+      return `他全部的拜訪會一起刪掉，不能還原（至少 ${gone.count + alone} 筆拜訪${before}）。`;
+    }
+    if (op === 'visitPurge') return '只刪這 1 筆拜訪，刪掉不能還原。';
+    if (op === 'staffPurge') return '只刪這 1 個帳號，刪掉不能還原。';
+    return '';
+  }
+  /** 刪客戶時記下的拜訪筆數：之後被還原過，或在別的裝置又刪了一次（刪除記號不一樣），就不算數 */
+  function admCheckGone(a) {
+    Object.keys(a.goneVisits || {}).forEach(cid => {
+      const gone = a.goneVisits[cid], mark = admFind(a.list.customers, 'cid', cid).mark;
+      if (!mark || (gone.mark && gone.mark !== mark)) delete a.goneVisits[cid];
+      else gone.mark = mark;
+    });
+  }
+  /** 這個動作要不要先問、問什麼；不用問回空字串 */
+  function admAskText(op, arg) {
+    if (!ADM_ASK[op] || !/Delete|Purge/.test(op)) return ADM_ASK[op] || '';
+    return [`【${admTargetTitle(op, arg)}】`, admTargetMore(op, arg), ADM_ASK[op]].filter(Boolean).join('\n');
+  }
+  /** 按下去之後按鈕上的字 */
+  function admBusyText(op) {
+    if (/Delete|Purge/.test(op)) return '正在刪除，請稍候…';
+    return /Restore/.test(op) ? '正在還原…' : '正在存檔，請稍候…';
+  }
+  /** 斷線：後台可能已經做完了，不能一口咬定「沒有存成功」。存檔、還原再做一次結果一樣；刪除先看還在不在 */
+  function admOfflineText(op) {
+    if (/Delete|Purge/.test(op)) return '⚠ 連不上伺服器，不確定有沒有刪掉。請按最上面的「重新整理」看還在不在，還在就再按一次';
+    if (/Restore/.test(op)) return '⚠ 連不上伺服器，不確定有沒有還原。請按最上面的「重新整理」看還在不在「已刪除」裡，還在就再按一次';
+    return '⚠ 連不上伺服器，不確定有沒有存到。請再按一次，重複按沒有關係';
+  }
   /** 做完之後上面那行提示：[中文, 緬文]（G58～G61） */
   function admDoneMsg(op) {
     if (op.indexOf('Purge') >= 0) return ['已確定刪除', 'အပြီးဖျက်ပြီးပြီ'];
@@ -2656,25 +3408,25 @@
   async function runAdmin(btn) {
     const a = admState(), op = btn.dataset.admop;
     let arg = {}; try { arg = JSON.parse(btn.dataset.admarg || '{}'); } catch (e) { return; }
-    if (ADM_ASK[op] && !confirm(ADM_ASK[op])) return;
+    const ask = admAskText(op, arg);
+    if (ask && !confirm(ask)) return;
     const input = btn.dataset.admval ? document.getElementById(btn.dataset.admval) : null;
     const value = input ? input.value : '';
-    btn.disabled = true;
-    let r;
-    try {
-      // 種植日期照舊走主管原本的 custFix（主管頁客戶履歷也是這個）
-      r = op === 'plantDate' ? await api({ action: 'custFix', cid: arg.cid, what: 'plantDate', value })
-        : await api(Object.assign({ action: 'admin', op, value }, arg));
-    } catch (e) { r = null; }
-    btn.disabled = false;
+    // 種植日期照舊走主管原本的 custFix（主管頁客戶履歷也是這個）
+    const payload = op === 'plantDate' ? { action: 'custFix', cid: arg.cid, what: 'plantDate', value } : Object.assign({ action: 'admin', op, value }, arg);
+    let r, offline = false;
+    try { r = await withBusy(btn, admBusyText(op), () => api(payload)); } catch (e) { offline = true; }
     if (!r || !r.ok) {
       // 後台的原因本身已經是「中文／緬文」，緬文小字只補「沒有存成功」；沒有原因時兩邊都寫「請再試一次」
       const reason = r && r.message;
       a.msg = '沒有存成功：' + (reason || '請再試一次');
+      if (offline) a.msg = admOfflineText(op);
       a.msgMy = 'သိမ်းဆည်းမှု မအောင်မြင်ပါ' + (reason ? '' : '：ထပ်ကြိုးစားပါ');
       render();
+      showTip(a.msg, { my: a.msgMy, bad: true, again: btn });
       return;
     }
+    if (op === 'custDelete' && a.hist[arg.cid]) (a.goneVisits = a.goneVisits || {})[arg.cid] = { count: a.hist[arg.cid].length }; // 之後「確定刪除」的確認視窗要寫筆數
     // 刪掉的那位、那筆，打到一半的字不留：刪客戶清整位，刪拜訪、刪帳號只清那一列（原本刪一筆拜訪，同一位客戶所有沒存的字都不見；抓BUG第25輪 主管2，第29任）
     if (/Delete|Purge/.test(op)) admDropEdits(/^cust/.test(op) ? btn.closest('details') : (btn.closest('.admrow') || btn.closest('details')));
     const done = admDoneMsg(op);
@@ -2692,6 +3444,7 @@
     // 其他動作：先讓上方提示寫「已存好」，但不整頁重畫：資料還是舊的，重畫會把框變回改之前的值，總經理再按一次就存回舊值
     //   （第24輪 主管6 的修法造成；第25輪 主管1）。剛存的那一欄打的字留著，等重讀成功才換成後台真正存的值
     if (changedLocal && state.tab === 'admin') render(); else admShowMsg(a);
+    showTip(a.msg, { my: a.msgMy, bad: false });
     // 名單重讀時舊的先留著，新的回來再換（第24輪 主管2）
     const relist = loadAdminList(true);
     const loadedBefore = state.loadedAt;
@@ -2707,12 +3460,13 @@
      原本整個清空才重讀，重讀那次剛好失敗，畫面就只剩「讀取失敗」（抓BUG第25輪 主管6，第29任） */
   function admRefreshHist(a, onlyIfIdle) {
     const keep = a.open && a.hist[a.open];
+    a.histWait = null;
     a.hist = {};
     if (!keep) return;
     a.hist[a.open] = keep;
     // 整份重讀時（onlyIfIdle）：存檔後剛發出的重讀還在路上就不再多讀一次（第26輪修主管1 時造成重複讀，第25輪 主管6 的測試抓到）
     if (onlyIfIdle && (a.histReq || {})[a.open]) return;
-    loadAdminHistory(a.open, true);
+    a.histWait = loadAdminHistory(a.open, true);
   }
   /* 存類型成功：畫面資料裡這位的類型先跟著改。上面的類別下拉已經換到新的那一類，名單在背景重讀回來會重畫，
      那時主管頁資料還沒重讀完（或重讀失敗），這位客戶就不在新的那一類、變成「找到 0 位」（抓BUG第25輪 主管1④，第29任） */
@@ -2785,14 +3539,19 @@
     const a = admState();
     if (btn.dataset.admretry === 'list') { a.list = null; a.listNote = ''; render(); return; }
     if (a.histFail) delete a.histFail[btn.dataset.cid];
+    admDrawCustomers();
+  }
+  /** 只重畫客戶清單（搜尋、換類別、點開一位）。正在等後台的按鈕，新畫出來的那顆也要停用，不然又能再按一次（第29任，人性化 A5） */
+  function admDrawCustomers() {
     $('admCustList').innerHTML = admCustomers();
+    repaintBusy();
   }
   function bindAdmin() {
     const a = admState();
-    const q = $('admQ'), list = $('admCustList');
-    if (q) q.addEventListener('input', () => { a.q = q.value; admDropOpen(); a.open = ''; list.innerHTML = admCustomers(); });
+    const q = $('admQ');
+    if (q) q.addEventListener('input', () => { a.q = q.value; admDropOpen(); a.open = ''; admDrawCustomers(); });
     const kind = $('admKind');
-    if (kind) kind.addEventListener('change', () => { a.kind = kind.value; admDropOpen(); a.open = ''; list.innerHTML = admCustomers(); });
+    if (kind) kind.addEventListener('change', () => { a.kind = kind.value; admDropOpen(); a.open = ''; admDrawCustomers(); });
     const panel = $('panel');
     if (panel.dataset.admBound) return;
     panel.dataset.admBound = '1';
@@ -2812,8 +3571,7 @@
       const id = sum.parentNode.dataset.admcust;
       admDropOpen(); // 收起（或換到別位）時，原本打開那位打到一半的字不留（打開時本來就照試算表的值）
       a.open = a.open === id ? '' : id;
-      $('admCustList').innerHTML = admCustomers(); // 每次重畫後清單是新的元素，要當下再找
-
+      admDrawCustomers(); // 每次重畫後清單是新的元素，要當下再找
     });
   }
   function renderErrors() {
@@ -2829,7 +3587,7 @@
         + `>測試／စမ်းသပ်</option></select></label>` : '　<span class="sub">（試算表還沒有「環境」欄，按一次「第一次安裝／升級」就會補上）<span class="my">（Sheet တွင် 「ပတ်ဝန်းကျင်」 ကော်လံ မရှိသေးပါ၊ 「ပထမအကြိမ် တပ်ဆင်／အပ်ဒိတ်」 တစ်ကြိမ် နှိပ်လျှင် ဖြည့်ပေးမည်）</span></span>'}`
         + `
       　<button class="btn" type="button" id="errReload">重新讀取<span class="my">ပြန်ဖတ်ရန်</span></button></p>
-      <p class="sub" aria-live="polite">${esc(state.errMsg || '')}</p>`;
+      <p class="${msgClass(state.errMsg)}" aria-live="polite">${esc(state.errMsg || '')}</p>`;
     const rows = list.map(x => `<li><label class="errchk"><input type="checkbox" data-errdone="${x.row}" data-key="${esc(x.key)}"${x.done ? ' checked' : ''}${e.hasDone ? '' : ' disabled'}`
       + `> 已處理<span class="my">ဖြေရှင်းပြီး</span></label>
       <b>${esc(x.job || '（沒寫工作）／（လုပ်ငန်း မရေးထားပါ）')}</b>｜${esc(String(x.time).slice(0, 16))}${x.env ? ' <span class="pill' + (x.env === '測試' ? '' : ' p-yel') + '">' + esc(x.env) + '</span>' : ''}`
@@ -2842,7 +3600,8 @@
     let r;
     try { r = await api({ action: 'errors', limit: 100 }); } catch (e) { r = { ok: false, message: '連不上伺服器，請按重新讀取／ဆာဗာနှင့် ချိတ်မရပါ၊ 「ပြန်ဖတ်ရန်」 ကို နှိပ်ပါ' }; }
     state.errsLoading = false;
-    if (r && (r.code === 'BAD_LOGIN' || r.code === 'NOT_BOSS')) return;
+    // 登入過期：原本什麼都不做，畫面一直停在「讀取中…」→ 跟工作進度一樣回登入頁、說明原因（第29任，人性化 A9）
+    if (r && (r.code === 'BAD_LOGIN' || r.code === 'NOT_BOSS')) { logout(); showLogin(r.message || '登入過期了，請重新登入'); return; }
     state.errs = r && r.ok ? r : { ok: false, message: (r && r.message) || '讀取失敗／ဖတ်ရှုမှု မအောင်မြင်' };
     if (state.tab === 'errors') render();
   }
@@ -2854,11 +3613,12 @@
       const row = Number(cb.dataset.errdone), done = cb.checked;
       cb.disabled = true;
       let r;
-      try { r = await api({ action: 'errorDone', row, key: cb.dataset.key, done }); } catch (e) { r = { ok: false, message: '連不上伺服器／ဆာဗာနှင့် ချိတ်မရပါ' }; }
+      try { r = await api({ action: 'errorDone', row, key: cb.dataset.key, done }); } catch (e) { r = { ok: false, message: '連不上伺服器，不確定有沒有存到。請再勾一次，重複勾沒有關係／ဆာဗာနှင့် ချိတ်မရပါ' }; }
       const it = state.errs && state.errs.errors && state.errs.errors.find(x => x.row === row);
       if (r && r.ok && it) { it.done = done; state.errMsg = done ? '已標「已處理」／「ဖြေရှင်းပြီး」 ဟု မှတ်ပြီး' : '已取消「已處理」／「ဖြေရှင်းပြီး」 ပယ်ဖျက်ပြီး'; }
       else { state.errMsg = '⚠ ' + ((r && r.message) || '沒有存成功，請再試一次／မသိမ်းနိုင်ပါ၊ ထပ်စမ်းပါ'); if (r && r.code === 'CHANGED') state.errs = null; }
       render();
+      showTip(state.errMsg);
     }));
   }
 
@@ -2884,7 +3644,7 @@
         <input id="aRegion" maxlength="40" placeholder="負責地區（可以留空）／ဒေသ" value="${esc(f.region)}" aria-label="負責地區">
         <input id="aPw" maxlength="64" placeholder="密碼（6 個字以上，由你給他）／စကားဝှက်" value="${esc(f.password)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="密碼">
         <button class="btn" type="submit" id="aAdd">${gm ? '開通帳號' : '開通業務帳號'}</button>
-        <span class="sub" id="aMsg" aria-live="polite">${esc(state.acctMsg || '')}</span></form>
+        <span class="${msgClass(state.acctMsg)}" id="aMsg" aria-live="polite">${esc(state.acctMsg || '')}</span></form>
         <p class="sub">${gm ? '總經理帳號請在試算表「農業CRM → 開帳號／重設密碼」開。<span class="my">အထွေထွေမန်နေဂျာ အကောင့်ကို Sheet 「စိုက်ပျိုးရေးCRM → အကောင့် ဖွင့်／စကားဝှက် ပြန်သတ်မှတ်」 တွင် ဖွင့်ပါ။</span>' : '主管帳號由總經理開。<span class="my">မန်နေဂျာ အကောင့်ကို အထွေထွေမန်နေဂျာက ဖွင့်ပေးရမည်။</span>'}</p>`;
     const rows = list.map(a => `<li><b>${esc(a.name)}</b>${a.role === '主管' ? ' <span class="pill p-yel">主管</span>' : ''}<span class="sub">${esc(a.account)}${a.region ? '｜' + esc(a.region) : ''}</span>
         ${a.active ? '' : '<span class="pill">停用</span>'}
@@ -2927,7 +3687,7 @@
     const form = $('acctForm');
     const keep = () => { state.af = { account: $('aAcct').value, name: $('aName').value, region: $('aRegion').value, password: $('aPw').value, role: $('aRole') ? $('aRole').value : '業務' }; };
     ['aAcct', 'aName', 'aRegion', 'aPw', 'aRole'].forEach(id => { if ($(id)) $(id).addEventListener('input', keep); });
-    const after = r => {
+    const after = (r, pressed) => {
       if (r.ok) {
         state.newPw = { account: r.account, reset: r.reset, disabled: !!r.disabled };
         setData({ salesAccounts: r.accounts });
@@ -2935,54 +3695,71 @@
         load(); // 重新讀一次：任務的派給誰選單也會出現新帳號
       } else state.acctMsg = '⚠ ' + (r.message || '沒有完成／မပြီးပါ');
       render();
+      showTip(state.acctMsg, { again: pressed });
+      if (r.ok) showPwBox();
     };
+    const warnAcct = (why, field) => warnForm($('aMsg'), why, field);
     form.addEventListener('submit', async ev => {
       ev.preventDefault(); keep();
       const a = state.af.account.trim().toLowerCase();
-      if (!/^[a-z0-9._-]{2,30}$/.test(a)) { $('aMsg').textContent = '帳號只能用英文小寫、數字、點、底線、減號，2～30 字／အကောင့်တွင် အင်္ဂလိပ် အသေး၊ ဂဏန်း၊ အစက်၊ _၊ - သာ သုံးနိုင်သည်၊ ၂～၃၀ လုံး'; return; }
-      if (!state.af.name.trim()) { $('aMsg').textContent = '請填姓名／အမည် ဖြည့်ပါ'; return; }
-      if (state.af.password.trim().length < 6) { $('aMsg').textContent = '請幫他設定密碼（6 個字以上）／စကားဝှက် ၆ လုံးအထက် သတ်မှတ်ပါ'; return; }
-      $('aAdd').disabled = true; $('aMsg').textContent = '開通中…／ဖွင့်နေသည်…';
+      if (!/^[a-z0-9._-]{2,30}$/.test(a)) { warnAcct('帳號只能用英文小寫、數字、點、底線、減號，2～30 字／အကောင့်တွင် အင်္ဂလိပ် အသေး၊ ဂဏန်း၊ အစက်၊ _၊ - သာ သုံးနိုင်သည်၊ ၂～၃၀ လုံး', $('aAcct')); return; }
+      if (!state.af.name.trim()) { warnAcct('請填姓名／အမည် ဖြည့်ပါ', $('aName')); return; }
+      if (state.af.password.trim().length < 6) { warnAcct('請幫他設定密碼（6 個字以上）／စကားဝှက် ၆ လုံးအထက် သတ်မှတ်ပါ', $('aPw')); return; }
+      $('aMsg').className = 'sub';
+      $('aMsg').textContent = '開通中…／ဖွင့်နေသည်…';
       let r;
-      try { r = await api({ action: 'accountAdd', account: a, name: state.af.name.trim(), region: state.af.region.trim(), password: state.af.password, role: state.af.role }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再試一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' }; }
+      const payload = { action: 'accountAdd', account: a, name: state.af.name.trim(), region: state.af.region.trim(), password: state.af.password, role: state.af.role };
+      try { r = await withBusy($('aAdd'), '正在開通…', () => api(payload)); } catch (e) {
+        r = { ok: false, message: '連不上伺服器，不確定有沒有開成。請按「重新整理」看下面清單有沒有這個帳號，沒有就再按一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' };
+      }
       if (r.ok) state.af = { account: '', name: '', region: '', password: '', role: '業務' }; // 開好就把密碼從畫面清掉
-      after(r);
+      after(r, $('aAdd'));
     });
     $('panel').querySelectorAll('[data-acctreset]').forEach(b => b.addEventListener('click', async () => {
       const np0 = prompt(biText('幫「' + b.dataset.name + '」設定新密碼（6 個字以上）。\n他已登入的手機或電腦會全部登出，要用這組新密碼重新登入。', 'စကားဝှက်အသစ် သတ်မှတ်ပါ (၆ လုံးအထက်)။ ဝင်ထားသော ဖုန်း/ကွန်ပျူတာ အားလုံး ထွက်သွားမည်'));
       const np = np0 == null ? null : np0.trim(); // 0.4.94：去前後空白（後台也會整理）
       if (np === null) return;
-      if (np.length < 6) { state.acctMsg = '⚠ 新密碼要 6 個字以上／စကားဝှက်အသစ် ၆ လုံးအထက် ရှိရမည်'; render(); return; }
-      b.disabled = true;
+      if (np.length < 6) { state.acctMsg = '⚠ 新密碼要 6 個字以上／စကားဝှက်အသစ် ၆ လုံးအထက် ရှိရမည်'; render(); showTip(state.acctMsg); return; }
       let r;
-      try { r = await api({ action: 'accountReset', account: b.dataset.acctreset, password: np }); } catch (e) { r = { ok: false, message: '連不上伺服器／ဆာဗာနှင့် ချိတ်မရပါ' }; }
-      after(r);
+      try { r = await withBusy(b, '正在重設密碼…', () => api({ action: 'accountReset', account: b.dataset.acctreset, password: np })); } catch (e) {
+        r = { ok: false, message: '連不上伺服器，不確定新密碼有沒有生效。請再按一次「重設密碼」，打同一組新密碼／ဆာဗာနှင့် ချိတ်မရပါ' };
+      }
+      after(r, b);
     }));
     // 主管BUG(2號)#12：停用／啟用（離職的業務要能關掉；停用後他的手機全部登出，資料都留著）
     // 第24任 必改第四批⑤：手機遺失時重設解鎖方式（停用這個人所有手機的登入，要用密碼重新登入；密碼不變、沒上傳的資料留在手機）
     $('panel').querySelectorAll('[data-unlockreset]').forEach(b => b.addEventListener('click', async () => {
       if (!confirm('要重設「' + b.dataset.name + '」的解鎖方式嗎？\n他所有的手機都要用密碼重新登入，再重新設定人臉／指紋或九宮格。密碼不變；手機裡還沒上傳的資料不會不見。' + '\n\n' + 'ပြန်သတ်မှတ်မည်လား 「' + b.dataset.name
         + '」 ၏ သော့ဖွင့်နည်းကို ပြန်သတ်မှတ်မလား။ သူ၏ ဖုန်းအားလုံး စကားဝှက်ဖြင့် ပြန်ဝင်ပြီး မျက်နှာ／လက်ဗွေ သို့မဟုတ် ပုံစံကွက် ပြန်သတ်မှတ်ရမည်။ စကားဝှက် မပြောင်းပါ၊ မတင်ရသေးသော ဒေတာ မပျောက်ပါ။')) return;
-      b.disabled = true;
       let r;
-      try { r = await api({ action: 'unlockReset', account: b.dataset.unlockreset }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再試一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' }; }
+      try { r = await withBusy(b, '正在重設…', () => api({ action: 'unlockReset', account: b.dataset.unlockreset })); } catch (e) {
+        r = { ok: false, message: '連不上伺服器，不確定有沒有重設到。請再按一次，重複按沒有關係／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' };
+      }
       if (r.ok) {
         setData({ salesAccounts: r.accounts });
         state.acctMsg = '已重設解鎖方式：' + r.account + '（' + r.devices + ' 支手機要重新登入）／သော့ဖွင့်နည်း ပြန်သတ်မှတ်ပြီး：' + r.account + '（ဖုန်း ' + r.devices + ' လုံး ပြန်ဝင်ရမည်）';
       }
       else state.acctMsg = '⚠ ' + (r.message || '沒有完成／မပြီးပါ');
       render();
+      showTip(state.acctMsg, { again: b });
     }));
     $('panel').querySelectorAll('[data-acctactive]').forEach(b => b.addEventListener('click', async () => {
       const on = b.dataset.acctactive === 'on';
       if (!confirm(on ? biText('要重新啟用「' + b.dataset.name + '」嗎？', 'ပြန်ဖွင့်မလား') : biText('要停用「' + b.dataset.name + '」嗎？\n停用後他的手機或電腦會全部登出、不能再登入；拜訪紀錄和客戶都會留著，之後可以再啟用。', 'ပိတ်မလား။ ပိတ်လျှင် ဝင်၍မရတော့ပါ၊ မှတ်တမ်းများ ကျန်ရှိမည်'))) return;
-      b.disabled = true;
       let r;
-      try { r = await api({ action: 'accountActive', account: b.dataset.acct, active: on }); } catch (e) { r = { ok: false, message: '連不上伺服器，請再試一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' }; }
+      try { r = await withBusy(b, on ? '正在啟用…' : '正在停用…', () => api({ action: 'accountActive', account: b.dataset.acct, active: on })); } catch (e) {
+        r = { ok: false, message: '連不上伺服器，不確定有沒有改到。請按「重新整理」看，還沒改就再按一次／ဆာဗာနှင့် ချိတ်မရပါ၊ ထပ်ကြိုးစားပါ' };
+      }
       if (r.ok) { setData({ salesAccounts: r.accounts }); state.acctMsg = (on ? '已啟用／ဖွင့်ပြီး ' : '已停用／ပိတ်ပြီး ') + r.account; load(); }
       else state.acctMsg = '⚠ ' + (r.message || '沒有完成／မပြီးပါ');
       render();
+      showTip(state.acctMsg, { again: b });
     }));
+  }
+  /** 開好帳號、重設好密碼：要告訴本人的那個框在頁面最上面，按的人在下面的清單 → 捲過去給他看（第29任，人性化 A4） */
+  function showPwBox() {
+    const box = document.querySelector('.pwbox');
+    if (box && box.scrollIntoView) box.scrollIntoView({ block: 'center' });
   }
 
   /** 讀某個月的工作進度：「工作進度明細」看選的月份，「總覽」業務卡片看本月；讀到了，正在看的那頁才重畫 */
@@ -3037,7 +3814,8 @@
     if (state.data) { render(); window.scrollTo(0, 0); }
   }));
   if ($('showTest')) $('showTest').addEventListener('click', () => { state.showTest = !state.showTest; if (state.data) render(); });
-  $('logout').addEventListener('click', logout);
+  $('logout').addEventListener('click', onLogoutClick);
+  bindTip();
   // 0.4.88 中4：開頁自動讀取失敗時的「重試」「改用帳號登入」
   if ($('bootRetry')) $('bootRetry').addEventListener('click', load);
   if ($('bootLogin')) $('bootLogin').addEventListener('click', () => { hideBoot(); logout(); });
@@ -3095,5 +3873,5 @@
       .observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: RELABEL_ATTRS });
   }
   startRelabel();
-  window.__bossTest = { state, startReview, flagsOf, render, load, logout, measureDue, weekCompare, syncPlayer, stopAudio, mmToday, noSummaryText, planParts }; // 本機測試用（0.4.88 多開幾個給測試；第26任：多給 noSummaryText、planParts，測試整份載入呼叫，不再切原始碼）
+  window.__bossTest = { state, startReview, flagsOf, render, load, logout, quietText, weekCompare, syncPlayer, stopAudio, mmToday, noSummaryText, planParts }; // 本機測試用（0.4.88 多開幾個給測試；第26任：多給 noSummaryText、planParts，測試整份載入呼叫，不再切原始碼）
 })();

@@ -103,6 +103,20 @@ th{background:var(--bg);color:var(--muted)}
 .lform input{font:inherit;color:inherit;width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .btn.primary{background:var(--paddy);color:var(--surface);border-color:var(--paddy);font-weight:700;padding:10px}
 .err{color:var(--chili)}
+/* 按鈕停用時看得出來不能按：變淡、一般箭頭。等後台回來的（aria-busy，字是「正在…」）淡一點點就好，字要看得清楚（第29任，人性化 A5） */
+.btn:disabled{opacity:.55;cursor:default}
+.btn[aria-busy="true"]:disabled{opacity:.8;cursor:progress}
+.btn.tight{padding:1px 4px;font-size:12px;line-height:1.3;white-space:normal} /* 「正在…」放不進原本大小的按鈕：字小一點，按鈕不變大、不會擠到下一行（boss.js keepSize） */
+.btn.tight .my{display:block;margin-left:0;line-height:1.6} /* 緬文自己一行，不跟中文黏在一起被拆字；行高大一點，上面的符號才不會碰到中文 */
+/* 底部提示條（第29任，人性化 A4）：成功綠字，失敗紅字加粗。手機放在底部導覽上面；審核卡開著時放在固定按鈕列上面（boss.js placeTip 照實際高度算） */
+.tipbar{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:50;max-width:720px;margin:0 auto;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px;padding:12px 14px;max-height:50vh;overflow:auto;
+  background:var(--surface);border:2px solid var(--paddy);border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.22);font-size:16px;line-height:1.5}
+.tipbar .tiptxt{flex:1 1 220px;min-width:0;color:var(--paddy);overflow-wrap:anywhere;white-space:pre-line}
+.tipbar .tiptxt .my{display:block;margin-left:0;font-size:13px}
+.tipbar.bad{border-color:var(--chili)}
+.tipbar.bad .tiptxt{color:var(--chili);font-weight:700}
+.tipbar .btn,[data-relogin]{flex:none;min-height:40px}
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px}
 .photos .photo{aspect-ratio:1}
 .pfig{margin:0;min-width:0} .pfig .rthumb,.pfig .photo{width:100%} .pfig figcaption{font-size:.75rem;color:var(--muted);text-align:center;margin-top:2px} /* 第27任：照片編號 */
@@ -202,6 +216,10 @@ footer.wrap{margin-top:24px}
 .admin .admrow label select,.aidiag select{min-width:0;max-width:100%}
 .admin .admrow small{display:block;color:var(--muted, #777)}
 .admin #admQ{width:100%;max-width:420px}
+/* 一位（一筆）一列：跟下一位隔開、中間一條線；刪除類按鈕紅字紅框，離旁邊的按鈕遠一點，免得按到隔壁（第29任，人性化 A6） */
+.admin .admitem{gap:16px 8px;margin:0;padding:8px 0 18px;border-bottom:1px solid var(--line)}
+.admin .admitem:last-child{border-bottom:0}
+.admin .btn.ghost{color:var(--chili);border-color:var(--chili);margin-left:24px}
 .admin .admrow button .my{display:block;margin-left:0} /* 按鈕裡的緬文自己一行，窄螢幕不會跟中文黏在一起被拆字 */
 .needlist button,.teamlist button,.moremenu button{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 14px;border:0;background:none;font:inherit;text-align:left;cursor:pointer;color:inherit}
 .needlist .nt{flex:1;display:flex;flex-direction:column} .needlist .nt small{font-size:.8rem} .needlist .nt .my{display:block;margin-left:0;line-height:1.6} /* 第26任：緬文自己一行，不跟中文黏在一起被拆字 */
@@ -211,7 +229,7 @@ footer.wrap{margin-top:24px}
 .teamlist .nm{flex:1;font-weight:700} .teamlist .nv{text-align:right;font-size:.9rem} .teamlist li.warn{background:var(--turmeric-soft)}
 .moremenu button span:first-child{flex:1;font-weight:700} .moremenu .badge{margin:0}
 /* 連續審核（全螢幕卡片） */
-.review{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:12px 16px calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.review{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:12px 16px 0;display:flex;flex-direction:column;gap:10px}
 .rtop{display:flex;align-items:center;justify-content:space-between;gap:8px} .rtop .btn{min-height:44px;min-width:44px} .rtop span{display:flex;gap:6px}
 .rtop>.btn{flex:none;white-space:nowrap} .rtop>.btn .my,.rtop>b .my{display:block;margin-left:0} .rtop>b{flex:1;min-width:0} /* 第26任：加緬文後「回今天」不被擠到折字、標題拿剩下的寬度、緬文自己一行 */
 .rcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;max-width:760px;width:100%;margin:0 auto}
@@ -225,7 +243,12 @@ footer.wrap{margin-top:24px}
 .rmiss{background:#fff4c4;border:1.5px solid #e0b100;border-radius:10px;padding:8px 12px;font-weight:700;margin:8px 0}
 .rbtns{display:flex;gap:12px;max-width:760px;width:100%;margin:0 auto} .rbtns .btn{flex:1;min-height:48px;font-size:1rem;font-weight:700}
 .rbtns .btn .my{display:block;margin-left:0} /* 第26任 抓BUG第2輪 主管組6：360 寬「退回（寫原因）」的緬文被從字中間折斷 → 緬文自己一行（同 .rtop 的寫法、AGENTS.md 已知的坑） */
-.review>.rbtns{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);max-width:none}
+/* 固定按鈕列：改成黏在底部（sticky），自己佔位子，訊息變長、列變高時不會蓋住卡片最後幾行（第29任，人性化 A4） */
+.review>.rbtns{position:sticky;bottom:0;flex:none;flex-wrap:wrap;gap:8px 12px;width:auto;max-width:none;margin:auto -16px 0;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+#app .review .closemsg{flex:1 0 100%;margin:0;max-height:32vh;overflow:auto;color:var(--paddy);font-size:15px;text-align:center;overflow-wrap:anywhere}
+#app .review .closemsg.err{color:var(--chili);font-weight:700}
+#app .review .closemsg:empty{display:none}
 .rejpanel{border:1.5px solid var(--chili);border-radius:12px;margin:10px 0 0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px} .rejpanel legend{font-weight:700;color:var(--chili)}
 .rjc{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:99px;cursor:pointer} .rjc input{width:20px;height:20px}
 .rejpanel textarea{width:100%;min-height:70px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px} .rejpanel .rbtns{flex-basis:100%}
@@ -293,6 +316,12 @@ input,select,textarea{font-size:16px}
   </div>
 </div>
 
+<!-- 底部提示條（第29任，人性化 A4）：按完按鈕的結果，不管捲到哪裡都看得到 -->
+<div class="tipbar good" id="tipBar" role="status" hidden>
+  <div class="tiptxt"><span id="tipText"></span><span class="my" id="tipMy"></span></div>
+  <button class="btn primary" type="button" id="tipLogin" data-tr="待譯" hidden>重新登入</button>
+  <button class="btn" type="button" id="tipClose" hidden>知道了</button>
+</div>
 <div class="wrap" id="app" hidden>
   <header>
     <h1>農戶拜訪總覽</h1>
