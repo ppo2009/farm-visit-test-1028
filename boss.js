@@ -1309,8 +1309,11 @@
   /** 目標名稱（放進網頁用）：後台組出來的才有緬文，規則在 words.js 的 goalMy（跟手機同一支） */
   const goalHtml = goal => esc(goal.label) + (goalMy(goal) ? `<span class="my">${esc(goalMy(goal))}</span>` : '');
   /* 太久沒去（第29任 2026-12-14 董事長）：農民超過 7 天、種子商和盤商超過 30 天沒打卡亮紅字；原本是試作第 14、28、56 天量測提醒。
-     手機 app.js、後台 Code.gs 有同一組數字，三處要一起改（test-太久沒去提醒_第29任 會比對） */
-  const QUIET_DAYS = { farmer: 7, shop: 30 };
+     天數在試算表設定分頁改，後台放在 bossCfg.quietDays 送來；這裡的 7、30 只在舊後台沒送時用（第30任）。
+     規則跟手機 app.js、後台 visitNeeds_ 同一張表（規格「該去沒去只有一套規則」，test-該去沒去一套規則_第30任 三邊都比） */
+  const QUIET_DAYS = { farmer: 7, shop: 30 }, QUIET_SOON = 3; // QUIET_SOON：變紅之前幾天算「快該回訪」
+  const quietLimits = () => (state.data && state.data.bossCfg && state.data.bossCfg.quietDays) || QUIET_DAYS;
+  const quietLimit = c => quietLimits()[isShop(c) ? 'shop' : 'farmer'];
   const isShop = c => c.type === '盤商' || c.type === '種子商';
   const isDate = x => /^\d{4}-\d\d-\d\d/.test(String(x || ''));
   /** 從哪一天開始數：上次打卡日；上次打卡之後才播種的，從播種日（播種前不催）；都沒有就用對照／推廣的開始日 */
@@ -1320,15 +1323,31 @@
   }
   /** 這位農民的結案在等主管確認（不用催）。notWaiting＝後台說這筆不算在等（那筆拜訪被刪了、後面又有更新的結案），手機和自動任務也照同一個判斷 */
   const closeHeldOf = cid => (state.data.closings || []).some(x => x.cid === cid && !x.notWaiting);
-  /** 太久沒去的紅字；不用提醒回空字串。已結束、暫停、農民結案在等主管確認的不催；店家簽約等確認照樣要跑 */
+  /**
+   * 幾天沒去了（從 quietFrom 數）；不用催的回 null：已結束、暫停、農民結案在等主管確認；主管約好以後日子的，那天以前也不催。
+   * 店家簽約在等確認的照樣要跑
+   */
+  function quietAge(c) {
+    const today = state.data.today, from = quietFrom(c);
+    if (!isActive(c) || c.status === '已結案' || waitingClose(c)) return null;
+    if (isDate(c.nextDue) && c.nextDue >= today) return null;
+    return isDate(from) ? daysBetween(from, today) : null;
+  }
+  /** 太久沒去的紅字；不用提醒回空字串 */
   function quietText(c) {
-    if (!isActive(c) || c.status === '已結案') return '';
-    if (waitingClose(c)) return '';
-    const from = quietFrom(c), today = state.data.today;
-    if (!isDate(from) || daysBetween(from, today) <= (isShop(c) ? QUIET_DAYS.shop : QUIET_DAYS.farmer)) return '';
-    const days = daysBetween(lastDayOf(c) || from, today);
+    const age = quietAge(c);
+    if (age === null || age <= quietLimit(c)) return '';
+    const days = daysBetween(lastDayOf(c) || quietFrom(c), state.data.today);
     return `${days} 天沒拜訪／${days} ရက် မသွားဖြစ်ပါ`;
   }
+  /** 快該回訪：還沒變紅，但再過幾天就會（農民第 5～7 天、店第 28～30 天，跟手機的黃色一樣）。約的日子已經過了的寫逾期，不寫這個 */
+  function quietSoon(c) {
+    const age = quietAge(c), limit = quietLimit(c);
+    return age !== null && dueState(c) !== 'late' && age <= limit && age > Math.max(limit - QUIET_SOON, 0);
+  }
+  /** 只因為太久沒去要列的：逾期、今天該回訪的列在那兩邊，同一位不算兩次。超過上限越多倍的排越前面 */
+  const quietList = customers => customers.filter(c => ['late', 'due'].indexOf(dueState(c)) < 0 && quietText(c))
+    .sort((a, b) => quietAge(b) / quietLimit(b) - quietAge(a) / quietLimit(a));
   const custOf = cid => state.data.customers.find(c => c.id === cid) || {};
   /** 本週（含今天往前 7 天）和上週（再往前 7 天）的拜訪次數；總覽只帶最近 500 筆，上週可能不全時標出來（優化 5） */
   function weekCompare(name) {
@@ -1348,7 +1367,7 @@
       const open = (d.tasks || []).filter(t => t.status === '待辦' && t.account === s.account).length;
       const late = active().filter(c => c.staff === s.name && dueState(c) === 'late').length;
       const ts = (d.trials || []).filter(t => t.staff === s.name), n = st => ts.filter(t => t.status === st).length;
-      const quiet = active().filter(c => c.staff === s.name && ['late', 'due'].indexOf(dueState(c)) < 0 && quietText(c)).length; // 只算清單上真的寫「N 天沒拜訪」的：逾期的算在上面那顆，今天該回訪的清單寫「今天該回訪」
+      const quiet = quietList(active().filter(c => c.staff === s.name)).length;
       const wk = weekCompare(s.name);
       const drop = !wk.partial && wk.prev >= 3 && wk.now < wk.prev * 0.8; // 比上週少兩成以上才標紅；上週太少（<3）不比
       const last = lastVisitOf(s);
@@ -1495,14 +1514,20 @@
       return { name: s.name, today: vs.filter(v => v.time.slice(0, 10) === d.today).length, last, idle, warn: idle == null || idle >= c.idleDays };
     }).sort((a, b) => ((b.today > 0) - (a.today > 0)) || (a.warn - b.warn) || (b.today - a.today) || String(b.last).localeCompare(String(a.last)));
   }
-  /** 升級版一-3「需要你處理」：每列一個數字，點了直接進處理畫面 */
+  /** 「農民超過 7 天、店超過 30 天」：天數照設定分頁 */
+  function quietRuleText() {
+    const limits = quietLimits();
+    return { zh: `農民超過 ${limits.farmer} 天、店超過 ${limits.shop} 天`, my: `လယ်သမား ${limits.farmer} ရက်ကျော်၊ ဆိုင် ${limits.shop} ရက်ကျော်` };
+  }
+  /** 升級版一-3「需要你處理」：每列一個數字，點了直接進處理畫面；at＝那個畫面的哪一段 */
   function needList() {
     const d = state.data;
-    const late = active().filter(c => dueState(c) === 'late' && (state.showTest || !isTestStaff(c.staff)));
+    const mine = active().filter(c => state.showTest || !isTestStaff(c.staff)), late = mine.filter(c => dueState(c) === 'late');
     return [
       { go: 'review:close', n: hideTest(d.closings || []).length, t: '待確認結案', my: 'အတည်ပြုစောင့်ဆဲ စာရင်းပိတ်မှု' },
-      { go: 'review:sus', n: suspiciousList().length, t: '可疑拜訪', my: 'သံသယရှိဖွယ် သွားရောက်မှု', sub: '位置不符／非當下拍攝／AI 判斷照片無關', subMy: 'တည်နေရာ မကိုက်／နေရာတင်ရိုက် မဟုတ်／AI ဓာတ်ပုံ မသက်ဆိုင်' },
+      { go: 'review:sus', n: suspiciousList().length, t: '可疑拜訪', my: 'သံသယရှိဖွယ် သွားရောက်မှု', sub: '位置不符／照片不是當天拍的／AI 判斷照片無關', subMy: 'တည်နေရာ မကိုက်／ထိုနေ့က ရိုက်ထားသော ဓာတ်ပုံ မဟုတ်／AI ဓာတ်ပုံ မသက်ဆိုင်' },
       { go: 'overdue', n: late.length, t: '逾期沒回訪', my: 'ရက်ကျော် ပြန်မသွားရသေး' },
+      { go: 'overdue', at: 'quietSec', n: quietList(mine).length, t: '太久沒去', my: 'မသွားဖြစ်သည်မှာ ကြာပြီ', sub: quietRuleText().zh, subMy: quietRuleText().my },
       { go: 'overdue', n: Array.isArray(d.harvestSoon) ? hideTest(d.harvestSoon).length : 0, t: '快採收待盯' },
       // 主管看到的是總經理的新回覆，不是沒讀的匯報（第30任，抓BUG第29輪）
       Object.assign({ go: 'briefs', n: briefUnreadCount() }, d.role === '總經理' ? { t: '未讀主管匯報', my: 'မဖတ်ရသေးသော မန်နေဂျာ အစီရင်ခံစာ' } : { t: '新回覆', my: 'ပြန်စာ အသစ်' })
@@ -1520,7 +1545,7 @@
     const one = `<div class="card oneline"><b>今天 ${out.length}／${team.length} 位業務已出門<span class="my">ယနေ့ ဝန်ထမ်း ${out.length}／${team.length} ဦး အပြင်ထွက်ပြီးပါပြီ</span></b><span class="sub">${!team.length ? '還沒有業務帳號<span class="my">ဝန်ထမ်း အကောင့် မရှိသေးပါ</span>'
       : early && idle.length ? `還早（緬甸 ${esc(c.earlyUntil)} 前不算沒動）<span class="my">စောသေးသည်（မြန်မာ ${esc(c.earlyUntil)} မတိုင်မီ မလှုပ်ရှားဟု မမှတ်ပါ）</span>` : idle.length ? '還沒動／မလှုပ်ရှားသေးသူ：' + idle.map(staffLink).join('、') : '大家都出門了<span class="my">အားလုံး အပြင်ထွက်ပြီးပါပြီ</span>'}</span></div>`;
     const needH = `<section class="need"><h3>需要你處理<span class="my">သင် ဖြေရှင်းရန် လိုသည်</span> <span class="pill ${total ? 'p-red' : 'p-grn'}">${total}</span></h3>${total
-      ? `<ul class="needlist">${need.map(x => `<li${x.n ? '' : ' class="zero"'}><button type="button" data-need="${esc(x.go)}"${x.n ? '' : ' disabled'}><span class="nt">${esc(x.t)}`
+      ? `<ul class="needlist">${need.map(x => `<li${x.n ? '' : ' class="zero"'}><button type="button" data-need="${esc(x.go)}"${x.at ? ` data-at="${esc(x.at)}"` : ''}${x.n ? '' : ' disabled'}><span class="nt">${esc(x.t)}`
         + `${x.my ? `<span class="my">${esc(x.my)}</span>` : ''}${x.sub ? `<small class="sub">${esc(x.sub)}${x.subMy ? `<span class="my">${esc(x.subMy)}</span>` : ''}</small>` : ''}`
         + `</span><b>${x.n}</b><span class="arr" aria-hidden="true">＞</span></button></li>`).join('')}</ul>`
       : '<p class="sub allclear">今天沒有要你處理的事<span class="my">ယနေ့ သင် ဖြေရှင်းရမည့် ကိစ္စ မရှိပါ</span></p>'}</section>`;
@@ -1531,7 +1556,7 @@
       + `</span></button></li>`).join('') || '<li class="empty">還沒有業務帳號<span class="my">ဝန်ထမ်း အကောင့် မရှိသေးပါ</span></li>'}</ul></section>`;
     return hello + one + (state.closeMsg ? `<p class="${msgClass(state.closeMsg)}" id="closeMsg" aria-live="polite">${esc(state.closeMsg)}</p>` : '') + `<div class="today2">${needH}${teamH}</div>`;
   }
-  /** 逾期沒回訪、快採收待盯（從「需要你處理」點進來） */
+  /** 逾期沒回訪、太久沒去、快採收待盯（從「需要你處理」點進來） */
   function renderOverdue() { return `<p><button class="btn" type="button" data-nav="today">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button></p>` + renderHarvestSoon() + renderTodayLists(); }
   /** 更多（手機）：任務、試作報告、主管匯報、工作進度、帳號、錯誤紀錄；有未讀或待辦顯示紅點數字 */
   /** 第25任 審查⑦：「更多」裡的紅點，選單和手機底部共用一份。錯誤紀錄原本讀 d.errors（後台主管資料沒有這欄、永遠 0）→ 改讀打開過的錯誤紀錄 state.errs */
@@ -2132,7 +2157,12 @@
     P.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.nav; state.moreOpen = false; render(); window.scrollTo(0, 0); }));
     P.querySelectorAll('[data-need]').forEach(b => b.addEventListener('click', () => {
       const g = b.dataset.need;
-      if (g.indexOf('review:') === 0) startReview(g.slice(7)); else { state.tab = g; render(); window.scrollTo(0, 0); }
+      if (g.indexOf('review:') === 0) { startReview(g.slice(7)); return; }
+      const part = b.dataset.at;
+      state.tab = g;
+      render();
+      window.scrollTo(0, 0);
+      if (part && $(part) && $(part).scrollIntoView) $(part).scrollIntoView({ block: 'start' }); // 直接帶到「太久沒去」那一段，不用往下找
     }));
     P.querySelectorAll('[data-staffv]').forEach(b => b.addEventListener('click', () => {
       state.vstaff = b.dataset.staffv;
@@ -2184,14 +2214,16 @@
   }
   function renderTodayLists() {
     const cs = active().filter(c => state.showTest || !isTestStaff(c.staff)); // 第25任 審查③：同「需要你處理」的逾期數字
-    const late = cs.filter(c => dueState(c) === 'late'), due = cs.filter(c => dueState(c) === 'due');
+    const late = cs.filter(c => dueState(c) === 'late'), due = cs.filter(c => dueState(c) === 'due'), quiet = quietList(cs);
     const li = c => {
-      const l = visitsOf(c.id)[0];
+      const l = visitsOf(c.id)[0], quietWord = dueState(c) === 'late' ? '' : quietText(c);
       return `<li><b><a href="javascript:void 0" data-go="${esc(c.id)}">${esc(c.name)}</a></b>（${esc(listCropBi(c.crop) || '—')}）— ${staffTag(c.staff, '未指派／တာဝန် မပေးရသေး')}`
-        + `${c.nextDue ? ' — 應回訪／ပြန်သွားရန် ' + md(c.nextDue) : ''}${l && l.issue && l.issue !== '無' ? `<br><span class="sub">上次問題／ယခင် ပြဿနာ：${esc(l.issue)}</span>` : ''}</li>`;
+        + `${c.nextDue ? ' — 應回訪／ပြန်သွားရန် ' + md(c.nextDue) : ''}${quietWord ? ' — ' + esc(quietWord) : ''}${l && l.issue && l.issue !== '無' ? `<br><span class="sub">上次問題／ယခင် ပြဿနာ：${esc(l.issue)}</span>` : ''}</li>`;
     };
     return `<section><h3><span class="pill p-red">逾期</span></h3><ul class="list">${late.map(li).join('') || '<li class="empty">沒有</li>'}</ul></section>
-      <section><h3><span class="pill p-yel">今天該回訪</span></h3><ul class="list">${due.map(li).join('') || '<li class="empty">沒有</li>'}</ul></section>`;
+      <section><h3><span class="pill p-yel">今天該回訪</span></h3><ul class="list">${due.map(li).join('') || '<li class="empty">沒有</li>'}</ul></section>
+      <section id="quietSec"><h3 class="longsub"><span class="pill p-red">太久沒去（${quiet.length}）<span class="my">မသွားဖြစ်သည်မှာ ကြာပြီ (${quiet.length})</span></span> <span class="sub">${quietRuleText().zh}<span class="my">${quietRuleText().my}</span></span></h3>
+        <ul class="list">${quiet.map(li).join('') || '<li class="empty">沒有</li>'}</ul></section>`;
   }
   /* 舊的最新拜訪（一筆一大段）第24任第七批 D 改成精簡卡片，見 vcard／renderLatest */
 
@@ -2223,7 +2255,7 @@
   const isActive = c => c.status !== '已結束' && c.status !== '暫停';
   /** 結案（主管確認過）的農民；盤商、種子商結案後照樣往來，不算 */
   const isEndedFarmer = c => (c.status === '已結束' || c.status === '已結案') && (c.type || '農民') === '農民';
-  /** 這位客戶為什麼要注意：逾期／今天該回訪／試作進行中／7 天內拜訪過；都不是就回 null */
+  /** 客戶右邊標籤的字：逾期／今天該回訪／太久沒去／試作進行中／7 天內拜訪過；都不是就回 null。「要注意的」列哪些人看 needsAttn */
   /** 0.4.94（第11任第五輪 5）：這位客戶在拜訪清單裡最新的一天（後台翻譯完才更新「最後拜訪日」，今天剛上傳的還沒算進去） */
   let nvCache = { src: null, map: {} };
   /** 這位客戶還沒處理完的拜訪裡最新的一天（只看還沒處理完的；已完成的會更新最後拜訪日） */
@@ -2264,6 +2296,13 @@
      老闆 2026-11-20 晚「客戶只要有種植天數一律改為橘色」：帶了種植天數的標籤改用橘色（p-yel，跟試作／推廣進行中那顆同色）；
      紅色（逾期、太久沒去）照舊紅色、不加天數 */
   function listPillOf(c) {
+    const pill = plainListPill(c);
+    if (!quietSoon(c)) return pill;
+    // 快該回訪的會列在「要注意的」，標籤最前面要寫原因；未簽約的店照舊紅色
+    const text = '快該回訪／ပြန်သွားရန် နီးပြီ' + (pill ? '・' + pill.text : '');
+    return { cls: pill && pill.cls === 'p-red' ? 'p-red' : 'p-yel', text };
+  }
+  function plainListPill(c) {
     if (isEndedFarmer(c)) return { cls: 'p-end', text: '已結案' + (lastDayOf(c) ? `・${md(lastDayOf(c))} 拜訪` : ''), my: lastDayOf(c) ? `စာရင်းပိတ်ပြီး၊ ${md(lastDayOf(c))} သွားခဲ့` : 'စာရင်းပိတ်ပြီး' };
     const attn = attnOf(c);
     const dealer = c.type === '盤商' || c.type === '種子商';
@@ -2281,14 +2320,21 @@
   const isUnsignedDealer = c => (c.type === '盤商' || c.type === '種子商') && c.signed !== true && c.status !== '已結束';
   /* 老闆 2026-11-22（抓BUG第18輪 主管3 要他決定）選「算要注意」：未簽約的店也算「要注意的」——預設清單看得到、排在綠標前面。
      排在逾期（0）、今天該回訪（1）、太久沒去（1.5）後面，進行中的試作（2）前面；原本就有更緊急提醒的照原本的順序。
-     只給清單的篩選、排序用；總覽、日曆等其他地方的 attnOf 不變 */
-  const UNSIGNED_RANK = 1.8;
+     只給清單的篩選、排序用；總覽、日曆等其他地方的 attnOf 不變。快該回訪（1.9）排在未簽約後面（第30任） */
+  const UNSIGNED_RANK = 1.8, SOON_RANK = 1.9;
   function listAttnOf(c) {
-    const a = attnOf(c);
+    const a = attnOf(c), ranks = [a ? a.rank : 9];
     // 暫停的店不算要注意（同暫停的農民 isActive）；紅色「未簽約」標籤照舊（抓BUG第19輪 主管2，第29任）
-    if (!isUnsignedDealer(c) || c.status === '暫停') return a;
-    return Object.assign({}, a || {}, { rank: Math.min(a ? a.rank : 9, UNSIGNED_RANK) });
+    if (isUnsignedDealer(c) && c.status !== '暫停') ranks.push(UNSIGNED_RANK);
+    if (quietSoon(c)) ranks.push(SOON_RANK);
+    const rank = Math.min(...ranks);
+    return rank === 9 ? null : Object.assign({}, a || {}, { rank });
   }
+  /**
+   * 「要注意的」只列真的要去做事的：逾期、今天該回訪、太久沒去、快該回訪、還沒簽約的店。
+   * 董事長 2026-12-16：原本進行中的對照、推廣和 7 天內去過的也算，64 位客戶列了 63 位，跟沒有篩選一樣。那些在「全部客戶」看
+   */
+  const needsAttn = c => { const a = listAttnOf(c); return !!a && a.rank <= SOON_RANK; };
   function unsignedPill(attn) {
     const word = '未簽約／စာချုပ် မချုပ်ရသေး';
     return { cls: 'p-red', text: attn ? word + '・' + wordBi(attn.text) : word };
@@ -2344,7 +2390,7 @@
     // 0.4.85 中4（第11任 0.4.84 清單）：搜尋框寫「搜尋全部客戶」→ 有搜尋字時真的搜全部，不受業務、地區、類型篩選限制；
     // 篩選本身沒動，清空搜尋就回到原本的篩選
     if (q) return state.data.customers.filter(c => custMatches(c, q)); // 第二批提交前審查：比的欄位也轉 0-9（名字裡有緬文數字照樣搜得到） // 0.5.18 C3：畫面上作物寫「英文／緬文」，用看到的字也要搜得到
-    return state.data.customers.filter(c => custInPick(c) && (f.show !== 'attn' || listAttnOf(c)) && (f.show !== 'ended' || isEndedFarmer(c)));
+    return state.data.customers.filter(c => custInPick(c) && (f.show !== 'attn' || needsAttn(c)) && (f.show !== 'ended' || isEndedFarmer(c)));
   }
   /** 符合業務、地區、類型三個下拉（0.5.11 低B：類型照一般／試作／推廣農民） */
   function custInPick(c) {
@@ -2552,7 +2598,8 @@
       <div class="filters">${sel('show', '顯示／ပြသမှု', [['attn', '要注意的'], ['all', '全部客戶'], ['ended', '已結案的農民／စာရင်းပိတ်ပြီးသော လယ်သမားများ'] /* 董事長 2026-12-14：總經理帳號也要看得到已結案的農民 */])}${sel('staff', '業務／ဝန်ထမ်း', staffNames, '全部業務')}${sel('area', '地區／ဒေသ', uniq(cs.map(c => c.area)).map(area => [area, regionBi(area)]), '全部地區')}`
         + `${sel('type', '類型／အမျိုးအစား', ['一般農民', '試作農民', '推廣農民', '盤商', '種子商'].concat(cs.some(c => (c.type || '農民') === '農民' && !c.kind) ? ['農民'] : []), '全部類型') /* 0.5.11 低B：可以只看一般／試作／推廣農民；還有沒分類的舊資料才多一個「農民」 */}`
         + `</div>
-      <span class="sub">要注意的＝逾期、今天該回訪、農民超過 ${QUIET_DAYS.farmer} 天沒去、店超過 ${QUIET_DAYS.shop} 天沒去、試作進行中、未簽約的店、7 天內拜訪過<span class="my">သတိပြုရန် = ရက်ကျော်၊ ယနေ့ သွားရန်၊ လယ်သမား ${QUIET_DAYS.farmer} ရက်ကျော် မသွားဖြစ်၊ ဆိုင် ${QUIET_DAYS.shop} ရက်ကျော် မသွားဖြစ်၊ လုပ်ဆောင်ဆဲ နှိုင်းယှဉ်မှု၊ စာချုပ်မချုပ်ရသေးသော ဆိုင်၊ 7 ရက်အတွင်း သွားခဲ့ပြီး</span></span></div>`;
+      <span class="sub">要注意的＝逾期、今天該回訪、農民超過 ${quietLimits().farmer} 天沒去、店超過 ${quietLimits().shop} 天沒去、快該回訪（前 ${QUIET_SOON} 天）、未簽約的店。剛去過的、進行中的在「全部客戶」看`
+        + `<span class="my">သတိပြုရန် = ရက်ကျော်၊ ယနေ့ သွားရန်၊ လယ်သမား ${quietLimits().farmer} ရက်ကျော် မသွားဖြစ်၊ ဆိုင် ${quietLimits().shop} ရက်ကျော် မသွားဖြစ်၊ ပြန်သွားရန် နီးပြီ (မတိုင်မီ ${QUIET_SOON} ရက်)၊ စာချုပ်မချုပ်ရသေးသော ဆိုင်။ မကြာသေးမီက သွားရောက်ပြီးသော ဖောက်သည်နှင့် လုပ်ဆောင်ဆဲ ဖောက်သည်များကို 「ဖောက်သည် အားလုံး」 တွင် ကြည့်ပါ</span></span></div>`;
     const c = custSelected();
     return `<div class="custgrid"><div>${tools}<div id="custList">${renderCustList()}</div></div>
       <div id="custDetail" data-cid="${esc(c ? c.id : '')}">${custDetailHtml()}</div></div>`;

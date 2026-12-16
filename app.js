@@ -750,10 +750,12 @@
   /* 0.4.82 董事長「業務端客戶多久沒回訪要上色」：太久沒去紅、快到了黃、最近有去綠；從沒拜訪過寫「還沒拜訪」，播種超過 7 天還沒去才紅。
      天數用緬甸日期（mmDay）；顏色之外一定有文字（久未回訪／快該回訪／最近有去），不能只靠顏色。
      第29任 2026-12-14 董事長改天數：農民超過 7 天、種子商和盤商超過 30 天變紅（原本一律 10 天），紅之前 3 天變黃。
-     主管頁 boss.js、後台 Code.gs 有同一組數字，三處要一起改（test-太久沒去提醒_第29任 會比對） */
+     天數在試算表設定分頁改，改過的後台會跟首頁資料一起送來（home.quietDays）；沒送就是 7、30（第30任）。
+     規則跟主管頁 boss.js、後台 visitNeeds_ 同一張表（規格「該去沒去只有一套規則」，test-該去沒去一套規則_第30任 三邊都比） */
   const QUIET_DAYS = { farmer: 7, shop: 30 }, QUIET_SOON = 3;
-  const AGE_WORD = { r: '久未回訪', y: '快該回訪', g: '最近有去' };
-  const AGE_WORD_MY = { r: 'မသွားဖြစ်သည်မှာ ကြာပြီ', y: 'ပြန်သွားရန် နီးပြီ', g: 'မကြာသေးမီက သွားပြီး' };
+  const quietLimit = isShop => (state.quietDays || QUIET_DAYS)[isShop ? 'shop' : 'farmer'];
+  const AGE_WORD = { r: '久未回訪', late: '逾期', y: '快該回訪', g: '最近有去' };
+  const AGE_WORD_MY = { r: 'မသွားဖြစ်သည်မှာ ကြာပြီ', late: 'ရက်ကျော်', y: 'ပြန်သွားရန် နီးပြီ', g: 'မကြာသေးမီက သွားပြီး' };
   /** 從 day 到 today 過了幾天；不是日期回 NaN */
   function daysSince(day, today) {
     const from = String(day || '').slice(0, 10), to = String(today || '').slice(0, 10);
@@ -769,24 +771,37 @@
     return (state.myVisitList || []).some(v => v && v.closing && v.status === 'pending' && v.farmerId && (v.farmerId === who.id || v.farmerId === who.tempId));
   }
   /**
-   * 這位客戶多久沒去、要什麼顏色。who＝客戶資料（看類型、種植日期、暫停、結案等確認）。
+   * 這位客戶多久沒去、要什麼顏色。who＝客戶資料（看類型、種植日期、暫停、結案等確認、主管約的回訪日）。
+   * 主管約了以後的日子：那天以前不變紅、不變黃，照他約的（董事長 2026-12-16）。例：約 12/30，12/20 還沒去不算久未回訪。
+   * 約的日子已經過了的寫「逾期」、紅色，不寫「快該回訪」：例 6 天前去過、約的日子過了 2 天。連天數上限也超過的寫「久未回訪」。
    * 上次打卡之後才播種的農民，從播種日數：例 11/20 打卡時還沒種、12/10 才播種，12/18 才變紅，播種前不催。
    */
   function visitAge(lastVisit, today, who) {
     const gap = daysSince(lastVisit, today);
     const rest = noNudge(who), isShop = isShopType(who);
     const sown = isShop || !who ? NaN : daysSince(who.plantDate, today);
-    const limit = isShop ? QUIET_DAYS.shop : QUIET_DAYS.farmer;
-    const colorOf = quiet => (rest ? '' : quiet > limit ? 'r' : quiet > limit - QUIET_SOON ? 'y' : 'g');
+    const limit = quietLimit(isShop);
+    const booked = !!who && daysSince(today, who.nextDue) >= 0;
+    const justWent = !!who && lastVisit > String(who.lastVisit || '') && daysSince(lastVisit, who.nextDue) <= EARLY_OK_DAYS; // 自己剛送、後台還沒處理的那筆已經把那天做完
+    const overdue = !!who && !booked && !justWent && daysSince(who.nextDue, today) > 0;
+    const levelOf = quiet => {
+      if (rest) return '';
+      if (!booked && quiet > limit) return 'r';
+      if (overdue) return 'late';
+      if (quiet <= Math.max(limit - QUIET_SOON, 0)) return 'g';
+      return booked ? '' : 'y';
+    };
+    const colorOf = level => (level === 'late' ? 'r' : level);
     if (!isFinite(gap)) { // 沒打過卡：從播種日數；播種前、剛播種、沒有播種日的只寫字、不上色，跟主管頁、後台一樣（第30任，Neon 第1輪 5）
-      const lv = isFinite(sown) ? colorOf(sown) : '';
-      return { days: null, lv: lv === 'g' ? '' : lv, text: '還沒拜訪／မသွားရသေး' };
+      const level = isFinite(sown) ? levelOf(sown) : overdue && !rest ? 'late' : '';
+      const late = level === 'late';
+      return { days: null, level, lv: level === 'g' ? '' : colorOf(level), text: `還沒拜訪${late ? '・' + AGE_WORD.late : ''}／မသွားရသေး${late ? '・' + AGE_WORD_MY.late : ''}` };
     }
     const days = Math.max(0, gap); // 手機時間比後台慢、最後拜訪日看起來在明天：當 0 天
     const sownLater = isFinite(sown) && sown < days;
-    const lv = colorOf(sownLater ? sown : days);
-    const noWord = rest || (sownLater && lv === 'g'); // 20 天前去過、剛播種：不急，但也不能寫「最近有去」
-    return { days, lv, text: `距上次拜訪 ${days} 天${noWord ? '' : '・' + AGE_WORD[lv]}／ယခင်သွားရောက်မှုမှ ${days} ရက်${noWord ? '' : '・' + AGE_WORD_MY[lv]}` };
+    const level = levelOf(sownLater ? sown : days);
+    const noWord = !level || (sownLater && level === 'g'); // 20 天前去過、剛播種：不急，但也不能寫「最近有去」
+    return { days, level, lv: colorOf(level), text: `距上次拜訪 ${days} 天${noWord ? '' : '・' + AGE_WORD[level]}／ယခင်သွားရောက်မှုမှ ${days} ရက်${noWord ? '' : '・' + AGE_WORD_MY[level]}` };
   }
   /** 0.4.84（BUG清單_0.4.83 低1）：最後拜訪日＝後台 lastVisit 跟這支手機自己帳號的拜訪（myVisits，用緬甸日期 mmDay）取比較新的那天。
       有打字、錄音的拜訪，後台要等背景翻譯（最多約 10 分鐘）才更新 lastVisit；這段時間只看後台會還是紅字 */
@@ -2087,6 +2102,17 @@
     if (s.late) return '<span class="pill late">逾期 ရက်ကျော်</span>';
     return s.due === today ? '<span class="pill wait">今天 ယနေ့</span>' : '';
   }
+  /**
+   * 主管約的日子，前 3 天內已經去過就算做完（董事長 2026-12-16；後台 EARLY_OK_DAYS_ 同一個數字，處理完會把那天清掉）。
+   * 後台還沒處理完的這段時間，先看這支手機自己送的那筆，不標「今天」「逾期」。沒見到人的那趟不算。
+   * 後台已經處理過、日子還在的，是主管在那之後又約的，照樣要去
+   */
+  const EARLY_OK_DAYS = 3;
+  function wentEarly(s, who, myList) {
+    const met = (myList || []).filter(v => v && !v.noMeet);
+    const mine = latestVisitDay('', [s.id, (who || {}).tempId], met);
+    return mine > String((who || {}).lastVisit || '') && daysSince(mine, s.due) <= EARLY_OK_DAYS;
+  }
   /** ① 日程清單 HTML（距上次拜訪幾天合併這支手機的拜訪；快採收的人加標籤） */
   function scheduleHtml(list, h, today, farmers, myList) {
     const whoOf = {}; farmers.forEach(f => { whoOf[f.id] = f; });
@@ -2094,7 +2120,7 @@
     const soon = {}; ((h && Array.isArray(h.harvestSoon)) ? h.harvestSoon : []).forEach(x => { soon[x.cid] = true; }); // 0.4.82 日程裡快採收的人加標籤
     return list.map(s => `<li class="go" data-id="${esc(s.id)}" data-type="${esc(s.type)}"><span>${esc(s.name)}<br><small>${esc(MINE_TYPES[s.kind] ? s.kind + '／' + MINE_TYPES[s.kind] : catBi(s.type || '農民')) /* 0.5.12 低G：日程寫一般／試作／推廣農民（舊後台沒給 kind 照舊寫農民） */}`
       + `・應回訪 ပြန်သွားရန် ${esc(s.due.slice(5).replace('-', '/'))}</small><br>${visitAgeHtml(lastOf[s.id], today, whoOf[s.id] || s)}${soon[s.id] ? ' <span class="pill late">快採收 ရိတ်သိမ်းခါနီး</span>' : ''}`
-      + `</span>${dueTag(s, lastOf[s.id], today)}</li>`).join('')
+      + `</span>${wentEarly(s, whoOf[s.id], myList) ? '' : dueTag(s, lastOf[s.id], today)}</li>`).join('')
       || `<li class="empty">${h ? '這 7 天沒有排到回訪／၇ ရက်အတွင်း သွားရန် မရှိ' : '連上網路後會顯示／အင်တာနက်ချိတ်ပြီးမှ ပြမည်'}</li>`;
   }
   /** ① 逾期太多、清單放不下時，最下面講還有幾位（第30任，抓BUG第30輪） */
@@ -2155,6 +2181,8 @@
   /** ② 首頁要的手機資料：首頁資料、這支手機自己的拜訪（算最後拜訪日）、校正過的今天（phoneToday 會設 state.clockOff） */
   async function readHomeData() {
     const h = (await Store.getMeta('home')) || null;
+    if (h && h.quietDays) state.quietDays = h.quietDays; // 設定分頁改過「幾天沒去要提醒」才有
+    else delete state.quietDays;
     state.myVisitList = await myVisits(); // 0.4.84 低1：這支手機自己帳號的拜訪，算最後拜訪日用（下拉、快採收、日程、太久沒去都用 latestVisitDay）
     const today = await phoneToday(h); // 0.4.87 低3：先校正手機時間，再畫快採收
     state.homeSyncedAt = h && h.syncedAt ? Number(h.syncedAt) || 0 : 0; // 0.5.26 第24任：簽約標示判斷「後台資料比這筆上傳舊」用（同 farmers 一次寫入）
@@ -2293,7 +2321,7 @@
       if (!people.some(f => f.id === t.cid)) return null; // 名單裡沒有這一位（例如農民已結案、推廣還在進行）：主管頁和任務都不催，這裡也不催
       const who = personOf(t.cid);
       const age = visitAge(lastOf(t.cid) || who.plantDate || t.start, today, who);
-      return age.lv === 'r' ? age.days : null;
+      return age.level === 'r' ? age.days : null; // 約的日子過了（逾期）也是紅色，但不是太久沒去
     };
     // 0.5.01 董事長：結案已送、等主管確認 → 這件顯示「結案待確認」，不算進行中、不提醒量測（後台 held；這支手機還沒上傳的結案也算；退回後後台不再標 held，自動回到進行中）
     const localClose = new Set(mine.filter(v => v && v.closing && v.status === 'pending' && v.farmerId).map(v => realOf[v.farmerId] || v.farmerId)); // 0.5.16：臨時編號換正式編號
@@ -4265,7 +4293,7 @@
    * 相簿照片的檢查文字。
    * 第29任 時間不符調查 P5：照片裡沒有拍攝時間（iPhone 拿掉、通訊軟體轉存）時只剩檔案時間，相簿選檔的檔案時間常常是「剛剛」——
    *   原本照樣寫「拍攝 剛剛的時間」、不標非當下，舊照片看起來像現拍。改成寫明「沒有拍攝時間（檔案時間 …）」，
-   *   檔案時間是剛剛的再加「無法確認是不是現拍」；檔案時間本身就舊的照舊標非當下拍攝。
+   *   檔案時間是今天的再加「無法確認是不是現拍」；檔案時間是以前的照舊標非當下拍攝。
    */
   const albumHead = (info, taken) => (info.date ? '拍攝 ' + fmtTime(taken) : taken ? '沒有拍攝時間（檔案時間 ' + fmtTime(taken) + '）' : '沒有拍攝時間');
   function albumCheck(info, taken, old) {
@@ -4277,14 +4305,28 @@
   }
   /** 讀檔案內容：iOS 13 以前沒有 arrayBuffer，原本每張照片都被說成「讀不了、可能是 HEIC」（第30任，抓BUG第29輪 P10）。手機更新途中可能還是舊 core.js，沒有這支就照舊 */
   const readBytes = blob => (FarmCore.bytesOf ? FarmCore.bytesOf(blob) : blob.arrayBuffer());
+  /**
+   * 這張照片不是打卡當天拍的。同一天拍的都算正常：早上在田裡拍、中午回來才打卡（董事長 2026-12-16；原本超過 10 分鐘就標）。
+   * 半夜 23:58 拍、00:05 打卡，日子不同但只差幾分鐘，也不算。後台 visitCheck_ 會把以前存的照同一條重看
+   */
+  function notShotToday(taken) {
+    const now = new Date();
+    const otherDay = fmtTime(taken).slice(0, 10) !== fmtTime(now).slice(0, 10);
+    return otherDay && Math.abs(now.getTime() - taken.getTime()) > 10 * 60 * 1000;
+  }
+  function photoCheck(source, info, taken) {
+    const old = taken && notShotToday(taken);
+    // 寫出拍攝時間：總經理把拜訪改回真的去的那天，後台才知道照片是同一天（visitCheck_）
+    if (source === '相機') return old ? '拍攝 ' + fmtTime(taken) + '，非現場即時拍攝（可能是相簿舊圖）' : '現場拍攝';
+    return albumCheck(info, taken, old);
+  }
+  /** 按儲存時重看用。寫在 processPhoto 外面：寫在裡面會一直抓著那張照片的畫布，12 張多佔約 36 MB 記憶體 */
+  const recheckOf = (source, info, taken) => () => photoCheck(source, info, taken);
   async function processPhoto(file, source) {
     const info = exifInfo(await readBytes(file.slice(0, 256 * 1024)));
     // iPhone 會把照片裡的拍攝時間拿掉，這時改看檔案時間
     const taken = info.date || (file.lastModified ? new Date(file.lastModified) : null);
-    const old = taken && Math.abs(Date.now() - taken.getTime()) > 10 * 60 * 1000;
-    let check;
-    if (source === '相機') check = old ? '非現場即時拍攝（可能是相簿舊圖）' : '現場拍攝';
-    else check = albumCheck(info, taken, old);
+    const check = photoCheck(source, info, taken);
 
     const img = await loadImage(file);
     const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -4306,7 +4348,8 @@
     lines.forEach((l, i) => ctx.fillText(l, fs * .6, h - fs * .5 - (lines.length - 1 - i) * fs * 1.35));
     const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.75));
     if (!blob) throw new Error('壓縮失敗／ပုံချုံ့ခြင်း မအောင်မြင်');
-    return { blob, check, source };
+    // 昨天選好照片、畫面沒關、今天才按儲存：拜訪算今天的，照片要照按儲存那天重看一次（readSaveForm）
+    return { blob, check, source, checkNow: recheckOf(source, info, taken) };
   }
 
   /** 0.4.71 董事長：新增客戶表單的「GPS 座標」在拍照時自動帶入（只顯示、不能手打；真正存進客戶清單的田區座標照舊由這筆拜訪的定位寫入） */
@@ -5091,7 +5134,7 @@
       trial: noMeetOn() ? null : collectTrial(trialTempId),
       trialRef: !state.trialMode && (state.cat === '試作' || state.cat === '推廣') && state.activeTrial ? state.activeTrial.id : '',
       gps: state.gps,
-      photos: state.photos.map(p => ({ blob: p.blob, check: p.check, source: p.source })),
+      photos: state.photos.map(p => ({ blob: p.blob, check: p.checkNow ? p.checkNow() : p.check, source: p.source })),
       audio: state.audio, audioSec: state.audioSec
     };
   }
@@ -5617,7 +5660,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261216-101750'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261216-215635'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
