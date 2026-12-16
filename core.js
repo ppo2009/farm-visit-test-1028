@@ -344,9 +344,19 @@
     })
   };
 
+  /** iOS 13 以前的 Safari 沒有 blob.arrayBuffer，改用 FileReader（第30任，抓BUG第29輪 P10） */
+  function bytesOf(blob) {
+    if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
+  }
   // 背景程式不一定有 FileReader，所以自己把位元組轉成 Base64
   async function blobToBase64(blob) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const bytes = new Uint8Array(await bytesOf(blob));
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin);
@@ -369,18 +379,22 @@
     const limit = g.SYNC_TEST_TIMEOUT_MS || Math.max(90000, 60000 + Math.round(body.length / 8192) * 1000); // 0.4.94 中3：照 64 kbps（每秒 8 KB）給時間，原本 16 KB（128 kbps）
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     let timer = null, timedOut = false;
-    if (ctrl) timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, limit);
+    // 有的手機按了取消，連線還是卡著不結束 → 時間到就不等它了，不然「上傳中」一直佔著，後面都送不出去（第30任，抓BUG第31輪）
+    const timeUp = new Promise((resolve, reject) => {
+      timer = setTimeout(() => { timedOut = true; if (ctrl) ctrl.abort(); reject(new Error('逾時／အချိန်ကုန်')); }, limit);
+    });
+    timeUp.catch(() => {}); // 先回應了就沒有人等它，不要算成程式錯誤
     try {
       // 用 text/plain 送，瀏覽器才不會先發預檢請求（Apps Script 不回應預檢）
-      const res = await fetch(url, {
+      const res = await Promise.race([timeUp, fetch(url, {
         method: 'POST',
         redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body,
         signal: ctrl ? ctrl.signal : undefined
-      });
+      })]);
       if (!res.ok) { const e = new Error('HTTP ' + res.status); e.badResponse = true; throw e; }
-      try { return await res.json(); } catch (e) { const e2 = new Error('伺服器回應不是 JSON／ဆာဗာ အဖြေသည် JSON မဟုတ်ပါ'); e2.badResponse = true; throw e2; }
+      try { return await Promise.race([timeUp, res.json()]); } catch (e) { const e2 = new Error('伺服器回應不是 JSON／ဆာဗာ အဖြေသည် JSON မဟုတ်ပါ'); e2.badResponse = true; throw e2; }
     } catch (e) {
       if (timedOut) { const e3 = new Error('逾時／အချိန်ကုန်'); e3.timeout = true; throw e3; }
       throw e;
@@ -825,8 +839,9 @@
 
   /* 第26任 2026-11-18（老闆「把冗長的函數拆解」）：runSyncInner 80 行拆出「送出出錯」「收到回應」兩段，內容只搬位置；
      計數（連續逾時、連續伺服器失敗）和 break／continue 仍留在迴圈裡，兩個函式只回這筆的結果 */
-  /** 拆自 runSyncInner：送出時出錯 → 'retried'（排了重試，這筆不算剩下）／'timeout'／'bad'（錯誤頁）／'stop'（沒網路，這輪先停） */
-  async function onSendError(e, v, report) {
+  const LONG_SEND_MS = 10000; // 傳了這麼久才斷＝檔案太大撐不住，不是沒有網路
+  /** 拆自 runSyncInner：送出時出錯 → 'retried'（排了重試，這筆不算剩下）／'timeout'／'bad'（錯誤頁）／'broken'（有網路但傳到一半斷線）／'stop'（沒網路，這輪先停） */
+  async function onSendError(e, v, report, spentMs) {
     report.error = postError(e);
     // 0.4.94 中3（第11任第五輪）：一筆大檔（長錄音＋多張照片）在慢網路逾時，原本 break → 後面的小筆全被它卡住，每次都從它重來。
     // 改成：這筆照一般失敗排 nextTry（退避 1、2、4…最多 30 分鐘），先送後面的；連續 2 筆都逾時多半是網路整個太慢，這輪先停（省流量）。後台用拜訪編號防重複：逾時那筆其實已收到的話，重送回成功，不會多一筆
@@ -835,7 +850,14 @@
       return 'timeout';
     }
     if (e.badResponse) { if (await retryLater(v, nextFail, report)) { report.left--; return 'retried'; } return 'bad'; } // 0.5.33 P2：錯誤頁（非 JSON／HTTP 錯誤）原本跟沒網路一樣 break，同一筆每次錯誤頁就整個佇列卡住 → 比照伺服器處理失敗：排晚點再試、先送下一筆（連續 2 筆才停）
-    return 'stop'; // 沒網路：這一輪先停，下次再從這筆開始
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    // 傳了 10 秒以上才斷的是檔案太大、訊號撐不住，跟逾時一樣晚點再試。只剩這一筆時，
+    // 原本每分鐘整包重送，流量一直燒、永遠傳不完（第30任，抓BUG第32輪）
+    if (!offline && spentMs >= LONG_SEND_MS) {
+      if (await retryLater(v, nextFail, report)) { report.left--; return 'retried'; }
+      return 'timeout';
+    }
+    return offline ? 'stop' : 'broken'; // 沒網路：這一輪先停，下次再從這筆開始
   }
   /** 拆自 runSyncInner：後台有回應 → 'done'（收了或確定收不了）／'retried'（排了重試）／'failed'（伺服器失敗、沒排到重試）／'stop'（登入失效、伺服器忙） */
   async function applyReply(v, data, media, sentAt, cfg, report) {
@@ -869,6 +891,7 @@
     report.error = (data && data.message) || '伺服器沒有回應成功，稍後自動重送／ဆာဗာ မအောင်မြင်၊ နောက်မှ အလိုအလျောက် ထပ်တင်မည်'; // 0.4.94 中2 加緬文
     return 'failed';
   }
+  let brokeLast = new Set(); // 上一輪傳到一半斷線、還沒排重試的那幾筆（拜訪編號）
   async function runSyncInner(onProgress) {
     if (running) return { busy: true };
     running = true;
@@ -879,16 +902,22 @@
       // 0.4.91 中4：打卡中登入失效、先保留表單的期間（loginLost 記的就是這把金鑰），不再用失效的金鑰整包重傳拜訪、打勾（網頁和背景程式都看這個）
       const lost = await Store.getMeta('loginLost');
       if (lost && lost.key === cfg.deviceKey) { report.error = LOGIN_LOST_MSG; report.code = 'LOGIN_LOST'; return report; }
-      await syncTicksFirst(cfg, report);
+      // 手機空間滿時這一步會寫不進去：記下來、照樣往下送拜訪（送到後台最要緊；第30任，抓BUG第29輪 P6）
+      try { await syncTicksFirst(cfg, report); } catch (e) { noteStoreFull(report); }
       if (report.code === 'BAD_LOGIN') { await noteLoginLost(cfg, report.error); return report; } // 0.5.19 A1：打勾已經回登入失效（同一把金鑰），不再送拜訪
       const all = (await Store.allVisits()).sort((a, b) => a.deviceTime - b.deviceTime);
       const now = Date.now();
-      await dropOldUploaded(all, now);
+      try { await dropOldUploaded(all, now); } catch (e) { noteStoreFull(report); }
       // 0.5.33 P1：後台已收、上次標不上「已上傳」的，先補標（不用網路）；補標前這一輪不再重送它
       const todo = await pickTodo(all, cfg, now, report); // 規則見 syncTodo（別的帳號不送、等重試的不送、時間被調過的照送）
       report.left = todo.length;
       let serverFails = 0;
       let timeouts = 0; // 0.4.94 中3：連續逾時幾筆（2 筆就先停）
+      // 傳到一半斷線的那幾筆：先試下一筆。下一筆也斷＝網路不行，這輪停；下一筆傳得過＝是這筆太大，排晚點再試，
+      // 不然訊號差的地方，一筆十幾張照片的會永遠擋住後面的（第30任，抓BUG第31輪）
+      let broken = [], answered = false;
+      const putOffBroken = async () => { for (const big of broken.splice(0)) if (await retryLater(big, nextFail, report)) report.left--; };
+      todo.sort((a, b) => brokeLast.has(a.id) - brokeLast.has(b.id)); // 上一輪斷在最前面兩筆就停了：這輪換別筆先試，不然兩筆大的照樣擋住全部
       let pos = 0; // 0.4.98（第13任 手機6）：進度用「第幾筆」：原本用已送成功的筆數＋1，逾時、讀不到檔先跳過的那筆不算 → 畫面一直停在同一個數字
       for (const v of todo) {
         pos++;
@@ -901,16 +930,21 @@
           const ask = await buildAsk(all); // R19：問後台「我手機上這幾個暫存收到了沒」（後台只回答這些）
           data = await post(cfg.gasUrl, visitPayload(cfg, v, text, mediaLost, media, ask));
         } catch (e) {
-          const k = await onSendError(e, v, report);
-          if (k === 'stop' || (k === 'timeout' && ++timeouts >= 2) || (k === 'bad' && ++serverFails >= 2)) break;
+          const k = await onSendError(e, v, report, Date.now() - sentAt);
+          if (k === 'broken') broken.push(v);
+          if (k === 'stop' || broken.length >= 2 || (k === 'timeout' && ++timeouts >= 2) || (k === 'bad' && ++serverFails >= 2)) break;
           continue;
         }
         timeouts = 0; // 0.4.94 中3：有回應就重算連續逾時
+        answered = true;
+        await putOffBroken();
         const k = await applyReply(v, data, media, sentAt, cfg, report);
         if (k === 'stop' || (k === 'failed' && ++serverFails >= 2)) break;
         if (k === 'retried' || k === 'failed') continue;
         serverFails = 0;
       }
+      if (answered) await putOffBroken(); // 這輪有傳成功的，網路是通的
+      brokeLast = new Set(broken.map(v => v.id));
       // R18（Gemini 2）：這一輪後台資料寫回手機失敗 → 不清理（清理規則本身只認後台明確說的，這裡再多一道保險）
       if (!report.syncWarn) { await pruneLocalCustomers(); await pruneLocalTrials(); }
       return report;
@@ -924,5 +958,5 @@
     const n = typeof navigator !== 'undefined' ? navigator : {};
     return /iphone|ipad|ipod/i.test(String(ua == null ? n.userAgent || '' : ua)) || (n.platform === 'MacIntel' && Number(n.maxTouchPoints) > 1);
   }
-  g.FarmCore = { Store, runSync, post, rememberServer, sameLogin, pruneLocalCustomers, pruneLocalTrials, buildAsk, oldServer, OLD_SRV_WARN, updateTaskDone, untickTask, isSending, isLocked, SYNC_WARN, isIOS }; // sameLogin：0.4.87 給 app.js 判斷回應是不是現在這個帳號的
+  g.FarmCore = { Store, runSync, post, rememberServer, sameLogin, pruneLocalCustomers, pruneLocalTrials, buildAsk, oldServer, OLD_SRV_WARN, updateTaskDone, untickTask, isSending, isLocked, SYNC_WARN, isIOS, bytesOf }; // sameLogin：0.4.87 給 app.js 判斷回應是不是現在這個帳號的
 })(typeof self !== 'undefined' ? self : this);

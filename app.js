@@ -110,7 +110,7 @@
   const CAT_LABEL = c => (c === '農戶' ? '一般拜訪' : c); // 「農戶」是舊資料的值，畫面上叫「一般拜訪」
   // 業務畫面一律中文＋緬文（2026-11-12 董事長；緬文是示意，待校對）
   // 抓BUG第17輪 手機1：試作（畫面叫「對照」）的緬文改用譯稿 E2、F25 的「對照」那個詞，跟首頁下拉、農民資料框一致（原本是舊的「試作」意思）
-  const CAT_MY = { 農戶: 'ပုံမှန် လယ်သမား', 試作: 'နှိုင်းယှဉ်', 推廣: 'စံပြ', 盤商: 'ကုန်သည်', 種子商: 'မျိုးစေ့ဆိုင်', 農民: 'လယ်သမား', 結案: 'စာရင်းပိတ်' };
+  const CAT_MY = { 農戶: 'ပုံမှန်သွားရောက်', 試作: 'နှိုင်းယှဉ်', 推廣: 'စံပြ', 盤商: 'ကုန်သည်', 種子商: 'မျိုးစေ့ဆိုင်', 農民: 'လယ်သမား', 結案: 'စာရင်းပိတ်' };
   const catBi = c => CAT_LABEL(c) + (CAT_MY[c] ? '／' + CAT_MY[c] : '');
 
   const state = {
@@ -143,7 +143,7 @@
      不直接蓋登入頁；沒在填的才回登入頁，先停錄音、清表單（不讓錄音器開著跑到登入頁，比照登出）（抓BUG第26輪 手機2，第29任） */
   function lockOtherLogin() {
     if (state.view === 'visit' && typeof formDirty === 'function' && formDirty()) {
-      state.lockedOut = OTHER_LOGIN_MSG;
+      lockForm(OTHER_LOGIN_MSG);
       toast(OTHER_LOGIN_MSG + DIRTY_LOCK_TIP);
       return 'otherLogin';
     }
@@ -175,12 +175,26 @@
           if (typeof tagOwner === 'function') await tagOwner();
           await Store.setMeta('config', { gasUrl: (c || {}).gasUrl });
         } catch (e) { showLogin(msg); throw e; }
-        if (dirty) { state.lockedOut = msg; toast(msg + DIRTY_LOCK_TIP); return; }
+        if (dirty) { lockForm(msg); toast(msg + DIRTY_LOCK_TIP); return; }
         showLogin(msg);
       }
     };
   }
 
+  /**
+   * 解鎖沒過、打卡表單還沒存：只留原本這一筆可以存，客戶選單、搜尋、電話地址、以前的紀錄都收起來。
+   * 例：手機掉了，撿到的人按「忘記了，用密碼重新登入」→ 鎖畫面會收起（表單要留給業務存），
+   *   原本他可以一位一位點開看所有客戶的電話地址（第30任，抓BUG第29輪 P1）。msg 給 null＝解除（重新登入、回登入頁）
+   */
+  function lockForm(msg) {
+    state.lockedOut = msg;
+    const page = document.body;
+    if (page && page.dataset) {
+      if (msg) page.dataset.locked = '1';
+      else delete page.dataset.locked;
+    }
+    $('farmer').disabled = !!msg;
+  }
   function show(view) {
     state.view = view;
     if (document.body && document.body.dataset) document.body.dataset.view = view; // 第24任 第六批①⑱
@@ -222,6 +236,12 @@
     $('setupMsg').textContent = '手機暫時讀不到資料，這次沒有登入。請把網頁關掉重開，再登入一次；還是不行，請告訴主管。／ဖုန်းတွင် အချက်အလက် ခေတ္တ ဖတ်မရပါ၊ ယခုအကြိမ် မဝင်ရသေးပါ။ ဝဘ်စာမျက်နှာကို ပိတ်ပြီး ပြန်ဖွင့်၍ ထပ်ဝင်ပါ၊ မရသေးပါက မန်နေဂျာကို ပြောပါ။';
     $('setupMsg').className = 'sub err';
   }
+  /** 上一個人第一次登入要改密碼，改由別人登入：那兩格跟這位無關，收掉（同主管頁；第30任，抓BUG第32輪） */
+  function dropMustChange() {
+    if (!state.mustChange || $('acct').value.trim().toLowerCase() === state.mustChangeAcct) return;
+    state.mustChange = false; $('newPwBox').hidden = true;
+    ['newPw', 'newPw2'].forEach(id => { $(id).value = ''; });
+  }
   async function onLoginInner() {
     const msg = $('setupMsg');
     const account = $('acct').value.trim(), password = $('pw').value;
@@ -232,6 +252,7 @@
       return;
     } // 第24任 第六批⑲（「帳號」「密碼」緬文沿用欄位標籤；句子緬文等譯者）
     const payload = { action: 'login', account, password, deviceId: deviceId(), ask: (typeof FarmCore !== 'undefined' && FarmCore.buildAsk) ? await FarmCore.buildAsk() : undefined }; // R20：登入回應的客戶、試作也只帶這支手機問過的臨時編號
+    dropMustChange();
     if (state.mustChange && !loginNewPw(msg, payload)) return;
     if (await loginOthersPending(msg, account)) return;
     msg.textContent = '確認中… စစ်ဆေးနေသည်'; msg.className = 'sub';
@@ -242,7 +263,7 @@
       const data = await post(FARM_CONFIG.gasUrl, payload);
       answered = true;
       if (data.code === 'MUST_CHANGE') {
-        state.mustChange = true; $('newPwBox').hidden = false; $('newPw').focus();
+        state.mustChange = true; state.mustChangeAcct = account.toLowerCase(); $('newPwBox').hidden = false; $('newPw').focus();
         msg.textContent = data.message; return;
       }
       if (!data.ok) { msg.textContent = data.message || '登入失敗／ဝင်ရောက်မှု မအောင်မြင်'; msg.className = 'sub err'; return; } // 0.4.94 中2 加緬文
@@ -263,7 +284,7 @@
     //   畫面說手機存資料失敗；已標好的歸這個人（換別人登入會被擋），沒標到的下次登入再標，不會被別的帳號帶走
     for (const v of await Store.allVisits()) if (v.status === 'pending' && !v.account) { v.account = data.account; await Store.putVisit(v); }
     await Store.setMeta('config', { gasUrl: FARM_CONFIG.gasUrl, deviceKey: data.deviceKey, name: data.name, account: data.account, role: data.role });
-    await Store.setMeta('loginLost', null); state.loginLost = null; state.lockedOut = null; // 0.4.91 中4：重新登入了，先前延後的登入失效作廢（第25任：解鎖鎖死的也作廢）
+    await Store.setMeta('loginLost', null); state.loginLost = null; lockForm(null); // 0.4.91 中4：重新登入了，先前延後的登入失效作廢（第25任：解鎖鎖死的也作廢）
     // 0.5.24（第21任抓BUG）：登入已經成功、金鑰也存好了，接著存客戶清單等資料失敗（多半是空間不足）
     // → 照樣進首頁、跳提示，不停在登入頁讓業務一直重按（每按一次後台就多發一把金鑰）；同步時會再抓一次
     const warn = (typeof FarmCore !== 'undefined' && FarmCore.SYNC_WARN) || '同步資料寫回手機失敗（可能空間不足），稍後再同步／စင့်ခ်ဒေတာ ဖုန်းထဲ ပြန်သိမ်းမရပါ (နေရာ မလောက်ခြင်း ဖြစ်နိုင်)၊ နောက်မှ ထပ်စင့်ခ်လုပ်မည်';
@@ -305,6 +326,9 @@
     payload.newPassword = np;
     return true;
   }
+  // 那個人的帳號停用了就登不進去、資料也傳不出去，兩邊卡住 → 告訴他找誰（第30任，抓BUG第29輪 P2；緬文見 _翻譯/抓BUG第30輪_譯稿）
+  const PENDING_OFF_ZH = '如果那個帳號已經停用，請找主管先恢復那個帳號，上傳完再停用。';
+  const PENDING_OFF_MY = 'အဲဒီအကောင့်ကို ပိတ်ထားပြီးသားဆိုရင် မန်နေဂျာကို အရင် ပြန်ဖွင့်ပေးဖို့ ပြောပါ။ ဒေတာတင်ပြီးမှ ပြန်ပိတ်ထားပေးဖို့ ပြောပါ။';
   /** 登入：這支手機還有前一個人沒上傳的拜訪、任務打勾 → 寫提示、回 true（擋下） */
   async function loginOthersPending(msg, account) {
     // 業務BUG#8：後台比對帳號會去掉所有空白（0.4.39，打「Myint Ko Ko」也能登入 myintkoko），這裡要用同一套，不然被當成別人擋下
@@ -313,12 +337,12 @@
     // 前一個人還沒送出的任務打勾也要擋：換人後那些打勾永遠送不出去，新的人也登出不了（自行審查 S1）
     const otherTicks = ((await Store.getMeta('taskDone')) || []).filter(t => t.account && t.account !== acctKey);
     if (!others.length && otherTicks.length) {
-      msg.textContent = `這支手機還有 ${otherTicks.length} 個「${otherTicks[0].account}」的任務打勾沒上傳，請先用 ${otherTicks[0].account} 登入，等它傳完再換人。／${otherTicks[0].account} ဖြင့် အရင်ဝင်ပြီး မတင်ရသေးသော မှတ်တမ်း တင်ပြီးမှ အကောင့် ပြောင်းပါ။`; // 0.4.92 中2 加緬文
+      msg.textContent = `這支手機還有 ${otherTicks.length} 個「${otherTicks[0].account}」的任務打勾沒上傳，請先用 ${otherTicks[0].account} 登入，等它傳完再換人。${PENDING_OFF_ZH}／${otherTicks[0].account} ဖြင့် အရင်ဝင်ပြီး မတင်ရသေးသော မှတ်တမ်း တင်ပြီးမှ အကောင့် ပြောင်းပါ။ ${PENDING_OFF_MY}`; // 0.4.92 中2 加緬文
       msg.className = 'sub err'; return true;
     }
     if (others.length) {
       // 換人登入同一支手機：前一個人的資料會被記到新帳號名下，所以先擋（2026-11-11 審查發現）
-      msg.textContent = `這支手機還有 ${others.length} 筆「${others[0].account}」沒上傳的資料，請先用 ${others[0].account} 登入，等資料傳完再換人。／${others[0].account} ဖြင့် အရင်ဝင်ပြီး မတင်ရသေးသော မှတ်တမ်း တင်ပြီးမှ အကောင့် ပြောင်းပါ။`; // 0.4.92 中2 加緬文
+      msg.textContent = `這支手機還有 ${others.length} 筆「${others[0].account}」沒上傳的資料，請先用 ${others[0].account} 登入，等資料傳完再換人。${PENDING_OFF_ZH}／${others[0].account} ဖြင့် အရင်ဝင်ပြီး မတင်ရသေးသော မှတ်တမ်း တင်ပြီးမှ အကောင့် ပြောင်းပါ။ ${PENDING_OFF_MY}`; // 0.4.92 中2 加緬文
       msg.className = 'sub err'; return true;
     }
     return false;
@@ -426,6 +450,15 @@
       let r = null;
       try { r = await gasCall({ action: 'feedback', text, sid, appVersion: String((typeof FARM_CONFIG !== 'undefined' && FARM_CONFIG.appVersion) || '') }, cfgNow); } catch (e) { r = null; }
       send.disabled = false;
+      // 等回應的時候關掉框、再打開補了字：補的還沒送，不能清掉（第30任，抓BUG第30輪）
+      // 框裡只留後來補的那段，不然再按送出會把前面的重送一次（第30任，抓BUG第31輪）
+      const now = txt.value.trim(), added = now.indexOf(text) === 0 ? now.slice(text.length).replace(/^[\s，,、。]+/, '') : now;
+      if (r && r.ok && added) {
+        sid = ''; sidText = null;
+        txt.value = added;
+        hint.textContent = '前面那一段已經送出了；後來補的字還沒送，要送請再按一次「送出」／ရှေ့ကစာ ပို့ပြီးပါပြီ။ နောက်မှ ထည့်ထားသောစာ မပို့သေးပါ၊ ပို့လိုပါက "ပို့မည်" ကို ထပ်နှိပ်ပါ';
+        return;
+      }
       if (r && r.ok) { txt.value = ''; sid = ''; sidText = null; author = ''; close(); toast('已送出，謝謝你的建議／ပို့ပြီးပါပြီ၊ ကျေးဇူးတင်ပါသည်'); return; }
       hint.className = 'sub err';
       hint.textContent = r && r.offline ? '沒有網路，連上網路再按一次送出（字會留著）／အင်တာနက် မရှိပါ၊ အင်တာနက် ချိတ်ပြီး ထပ်ပို့ပါ (စာကျန်နေမည်)'
@@ -557,7 +590,12 @@
       const result = { listOnly: true };
       if (!cfg || !cfg.deviceKey || await syncPullLatest(cfg, result)) { showListState(''); return; } // 沒登入，或這次發現登入失效（已經跳登入頁）
       const kind = listStateOf(result);
-      if (!kind) state.listPullAt = Date.now();
+      if (!kind) {
+        state.listPullAt = Date.now();
+        // 名單換新了，「這件對照已經結束」的記號也要重新核對：主管剛退回的，重送時才會再要求填對照結果（第30任，抓BUG第30輪）
+        if (FarmCore.pruneLocalTrials) await FarmCore.pruneLocalTrials();
+        await pruneLocalCustomers();
+      }
       showListState(kind);
       if (!kind && state.view === 'home') await renderHome();
     } catch (e) {
@@ -701,7 +739,7 @@
     : g.noTotal ? [`第 ${g.days} 天（未設生長天數）`, `${g.days} ရက်မြောက် (ကြီးထွားရက် မသတ်မှတ်ရသေး)`] : g.full ? [`已滿 ${g.total} 天`, `${g.total} ရက် ပြည့်ပြီ`]
     : [`第 ${g.days} 天／${g.total} 天`, `${g.days} ရက်မြောက်／${g.total} ရက်`]);
   function growHtml(g) { // 進度條＋第 N 天／作物天數（跟「主管訂的目標」同一種進度條）
-    if (!g) return '<p class="sub">未填種植日期，算不出種植進度（到「種植資料」分頁補填）／စိုက်ပျိုးသည့်ရက် မဖြည့်ရသေး၍ တိုးတက်မှု တွက်မရပါ (「စိုက်ပျိုးမှု」 စာမျက်နှာတွင် ဖြည့်ပါ)</p>';
+    if (!g) return '<p class="sub">未填種植日期，算不出種植進度（到「執行任務」的「我負責的客戶」，按「✎ 修改種植資料」補填）／စိုက်ပျိုးသည့်ရက် မဖြည့်ရသေး၍ တိုးတက်မှု တွက်မရပါ (「လုပ်ငန်း」 ရှိ 「ကျွန်ုပ် တာဝန်ယူသော ဖောက်သည်」 တွင် 「စိုက်ပျိုးမှု အချက်အလက် ပြင်ရန်」 ကို နှိပ်ပြီး ဖြည့်ပါ)</p>';
     if (g.noTotal && !g.future) return `<div class="grow"><span class="lab">種植進度 စိုက်ပျိုးမှု တိုးတက်မှု：<b>第 ${g.days} 天</b> <span class="my">ရက် ${g.days}</span></span>`
       + '<p class="sub">這個作物主管還沒設定生長天數（試算表「選單」分頁、作物那一列的「生長天數」欄），設好就會顯示進度條／ဤသီးနှံအတွက် မန်နေဂျာ ကြီးထွားရက် မသတ်မှတ်ရသေးပါ (Sheet တွင် သတ်မှတ်ပြီးလျှင် တိုးတက်မှုဘား ပြမည်)</p></div>';
     return `<div class="grow"><span class="lab">種植進度 စိုက်ပျိုးမှု တိုးတက်မှု：${g.future ? '<b>還沒到種植日期</b>／စိုက်သည့်ရက် မရောက်သေး' : `<b>第 ${g.days} 天／${g.total}`
@@ -938,19 +976,22 @@
   async function downloadFarmerReport(btn) { // 0.4.82 表單搬走後，種植資料頁的提示字改用 plWordHint
     const cid = $n('plFarmer').value;
     if (!cid || btn.disabled) return;
+    const whoName = (plantPool().find(f => f.id === cid) || {}).name || cid;
+    // 等檔案時改選別位：結果講清楚是哪一位的，不寫在別人的卡片下面（第30任，抓BUG第30輪）
+    const tell = (text, sameOnly) => { if ($n('plFarmer').value === cid) $n('plWordHint').textContent = text; else if (!sameOnly) toast(whoName + ' 的 Word 檔已下載／' + whoName + ' ၏ Word ဖိုင် ဒေါင်းပြီးပါပြီ'); };
     const label = btn.innerHTML;
     btn.disabled = true; btn.textContent = '產生中…照片多時要 1～2 分鐘／ထုတ်နေသည်၊ ၁～၂ မိနစ် ကြာနိုင်'; $n('plWordHint').textContent = ''; // 0.4.80 中2
     try {
       const k0 = ((await getConfig()) || {}).deviceKey || '';
       const r = await gasCall({ action: 'farmerReport', cid });
       if ((((await getConfig()) || {}).deviceKey || '') !== k0) return; // 0.5.16 第1輪 低：等 Word 的途中登出或換人 → 不下載上一位的檔
-      if (!r || !r.ok || !r.data) { const m = farmerReportErr(r); toast(m); $n('plWordHint').textContent = m; return; }
+      if (!r || !r.ok || !r.data) { const m = farmerReportErr(r); toast(m); tell(m, true); return; }
       const bytes = Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: r.mime || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
       const a = document.createElement('a'); a.href = url; a.download = r.name || ('種植紀錄_' + cid + '.docx'); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      $n('plWordHint').textContent = 'Word 檔已下載／ဒေါင်းပြီး';
-    } catch (e) { const m = farmerReportErr(null); toast(m); $n('plWordHint').textContent = m; } finally { btn.disabled = false; btn.innerHTML = label; }
+      tell('Word 檔已下載／ဒေါင်းပြီး');
+    } catch (e) { const m = farmerReportErr(null); toast(m); tell(m, true); } finally { btn.disabled = false; btn.innerHTML = label; }
   }
   /**
    * 歷史成就按了某位已結案的農民 → 換到「種植資料」分頁、選單直接選好他，下面跟自己選的一樣出現種植資料卡、完整紀錄（照片、錄音）、Word 鈕。
@@ -1072,7 +1113,20 @@
     if (plantSending && plantSending.cid === cid) return plantSending.change;
     const acct = ((await getConfig()) || {}).account || '';
     const list = [].concat((await Store.getMeta('plantPending')) || []);
-    return list.find(pp => isPendingOf(pp, cid, acct) && Date.now() - (pp.at || 0) <= PLANT_PENDING_MS) || null;
+    const kept = list.find(pp => isPendingOf(pp, cid, acct) && Date.now() - (pp.at || 0) <= PLANT_PENDING_MS);
+    if (!kept) return null;
+    const now = ((await Store.getMeta('farmers')) || []).find(f => f.id === cid);
+    return now && plantChangedLater(kept, now) ? null : kept;
+  }
+  const samePlantValue = (a, b) => {
+    const x = String(a == null ? '' : a).trim(), y = String(b == null ? '' : b).trim();
+    return x === y || (x !== '' && y !== '' && isFinite(Number(x)) && isFinite(Number(y)) && Number(x) === Number(y));
+  };
+  /** 現在的值不是他送的、也不是送之前的 → 後來有人（主管）改過，不再填回去叫他「再按一次」，不然會把主管改好的蓋掉（第30任，抓BUG第29輪 P11） */
+  function plantChangedLater(sent, now) {
+    if (!sent.was) return false;
+    const cleared = sent.clear || [], wanted = key => (cleared.indexOf(key) >= 0 ? '' : (sent.profile || {})[key]);
+    return Object.keys(sent.profile || {}).concat(cleared).some(key => !samePlantValue(now[key], wanted(key)) && !samePlantValue(now[key], sent.was[key]));
   }
   /** 改「沒有確定存好」的種植資料清單（手機資料庫的 plantPending）：讀和寫在同一個交易裡，跟同步時的比對不會互相蓋掉 */
   async function editPlantPending(change) {
@@ -1088,6 +1142,7 @@
    */
   async function keepPlantUnsure(account, cid, sent, tell) {
     const item = { account, cid, profile: sent.profile, clear: sent.clear, at: Date.now() };
+    if (sent.was) item.was = sent.was;
     if (tell) item.tell = true;
     try { await editPlantPending(list => list.filter(old => !isPendingOf(old, cid, account)).concat([item])); }
     catch (e) { /* 記不下來：只是之後不會填回來 */ }
@@ -1264,10 +1319,7 @@
     const acct = ((await getConfig()) || {}).account || '';
     if (!acct) return ''; // 剛好被登出：分不出是誰的，等他登入再比（不然會把別人那筆「還沒告訴他」的記號清掉）
     const farmers = (await Store.getMeta('farmers')) || [];
-    const same = (a, b) => {
-      const x = String(a == null ? '' : a).trim(), y = String(b == null ? '' : b).trim();
-      return x === y || (x !== '' && y !== '' && isFinite(Number(x)) && isFinite(Number(y)) && Number(x) === Number(y));
-    };
+    const same = samePlantValue;
     let res = '', msgs = [], saved = [], lost = [];
     // 0.4.99（第13任，0.4.98 審查手機低）：①手機時間被往回調時「現在－記錄時間」是負數，原本永遠不過期 → 負數也當過期；
     //   ②讀清單、比對、寫回放在同一個資料庫交易（Store.updateMeta）裡，中間另一位剛逾時寫進來的不會被舊清單蓋掉（舊環境沒有 updateMeta 就照舊讀了再寫）
@@ -1286,6 +1338,7 @@
           delete pp.tell;
           changed = true;
         }
+        if (!ok && plantChangedLater(pp, f)) { changed = true; return false; }
         if (!ok) return true;
         changed = true; res = 'saved'; saved.push(pp);
         msgs.push(`剛才的種植資料修改已存好（${f.name || pp.cid}）／ယခင် စိုက်ပျိုးမှု အချက်အလက် ပြင်ဆင်ချက် သိမ်းပြီးပါပြီ (${f.name || pp.cid})`);
@@ -1316,6 +1369,7 @@
     try {
     const cid = state.plEditCid || ''; // 0.4.82 改在月分工作進度：存的是正在改的那位（不是種植資料分頁選的）
     const ch = cid ? plantChanges(cid) : null; // 按下去那一刻改了哪些，後面等待時又改的不算這一次
+    if (cid) ch.was = Object.assign({}, (state.plantOrig || {}).vals); // 送出前後台是什麼：之後分得出「沒存到」和「存到了、後來主管又改」
     if (cid) mySend = plantSending = { cid, name: (state.plantOrig || {}).name || '', vals: JSON.stringify(collectPlant()), change: ch };
     const cfg = await getConfig();
     if (!cid) return;
@@ -2027,6 +2081,12 @@
   function homeIsOldMonth(h, today) { return !!(h && h.month && String(today || '').slice(0, 7) && h.month !== String(today).slice(0, 7)); }
   /** ① 日程（後台排好的 7 天回訪）：逾期用手機的今天重算 */
   function scheduleItems(h, today) { return (h ? h.schedule : []).map(s => Object.assign({}, s, { late: s.due < today })); }
+  /** 日程的「逾期」「今天」標籤。應回訪那天以後已經去過的不標：翻譯還沒做完，後台的回訪日還沒換成新的（第30任，抓BUG第31輪） */
+  function dueTag(s, lastVisit, today) {
+    if (lastVisit && lastVisit >= s.due) return '';
+    if (s.late) return '<span class="pill late">逾期 ရက်ကျော်</span>';
+    return s.due === today ? '<span class="pill wait">今天 ယနေ့</span>' : '';
+  }
   /** ① 日程清單 HTML（距上次拜訪幾天合併這支手機的拜訪；快採收的人加標籤） */
   function scheduleHtml(list, h, today, farmers, myList) {
     const whoOf = {}; farmers.forEach(f => { whoOf[f.id] = f; });
@@ -2034,9 +2094,11 @@
     const soon = {}; ((h && Array.isArray(h.harvestSoon)) ? h.harvestSoon : []).forEach(x => { soon[x.cid] = true; }); // 0.4.82 日程裡快採收的人加標籤
     return list.map(s => `<li class="go" data-id="${esc(s.id)}" data-type="${esc(s.type)}"><span>${esc(s.name)}<br><small>${esc(MINE_TYPES[s.kind] ? s.kind + '／' + MINE_TYPES[s.kind] : catBi(s.type || '農民')) /* 0.5.12 低G：日程寫一般／試作／推廣農民（舊後台沒給 kind 照舊寫農民） */}`
       + `・應回訪 ပြန်သွားရန် ${esc(s.due.slice(5).replace('-', '/'))}</small><br>${visitAgeHtml(lastOf[s.id], today, whoOf[s.id] || s)}${soon[s.id] ? ' <span class="pill late">快採收 ရိတ်သိမ်းခါနီး</span>' : ''}`
-      + `</span>${s.late ? '<span class="pill late">逾期 ရက်ကျော်</span>' : s.due === today ? '<span class="pill wait">今天 ယနေ့</span>' : ''}</li>`).join('')
+      + `</span>${dueTag(s, lastOf[s.id], today)}</li>`).join('')
       || `<li class="empty">${h ? '這 7 天沒有排到回訪／၇ ရက်အတွင်း သွားရန် မရှိ' : '連上網路後會顯示／အင်တာနက်ချိတ်ပြီးမှ ပြမည်'}</li>`;
   }
+  /** ① 逾期太多、清單放不下時，最下面講還有幾位（第30任，抓BUG第30輪） */
+  const lateMoreHtml = h => (h && h.lateMore > 0 ? `<li class="empty">另有 ${h.lateMore} 位逾期的沒有列在這裡，請跟主管說<span class="my">ရက်ကျော်နေသူ နောက်ထပ် ${h.lateMore} ဦး ဤစာရင်းတွင် မပါပါ၊ မန်နေဂျာကို ပြောပါ</span></li>` : '');
   /** ① 月計劃清單 HTML（只寫 done／target 和進度條；上個月的資料不當本月） */
   // 0520R4 I6（第19任）：那一天所在的週（週一開始）——首頁資料是哪一天的（h.today）跟手機今天不同週時，每週目標的數字是上週的
   const weekOf = d => {
@@ -2076,7 +2138,12 @@
     const pend = (cur && cur.month && cur.month !== thisMonth) ? [] : pendAll;
     const lvOf = {}, srvTmp = new Set(); farmers.forEach(f => { lvOf[f.id] = String(f.lastVisit || ''); if (f.tempId) { lvOf[f.tempId] = lvOf[f.id]; srvTmp.add(f.tempId); } });
     const newN = new Set(pend.filter(v => /^T_/.test(String(v.farmerId || '')) && !srvTmp.has(v.farmerId)).map(v => v.farmerId)).size;
-    const custN = new Set(pend.filter(v => v.farmerId && (lvOf[v.farmerId] || '').slice(0, 7) !== thisMonth).map(v => v.farmerId)).size;
+    // 同一位早上那筆已經傳上去：後台數字算過他了，但「最後拜訪日」要等翻譯完才更新，只看那一欄會多算一位（第30任，抓BUG第30輪）
+    const realId = {};
+    farmers.forEach(f => { if (f.tempId) realId[f.tempId] = f.id; });
+    const idOf = v => realId[v.farmerId] || v.farmerId;
+    const counted = new Set((myList || []).filter(v => v && v.status === 'uploaded' && mmDay(0, v.deviceTime).slice(0, 7) === thisMonth).map(idOf));
+    const custN = new Set(pend.filter(v => v.farmerId && (lvOf[v.farmerId] || '').slice(0, 7) !== thisMonth && !counted.has(idOf(v))).map(idOf)).size;
     return { pend, newN, custN, allPending: (myList || []).filter(v => v && v.status === 'pending').length };
   }
   /** ① 首頁「幾點更新」：緬甸時間（UTC+6:30），手機時區不是緬甸也不會差（0.5.16 第1輪 低） */
@@ -2096,7 +2163,7 @@
 
   /** ③ 日程清單：畫出來、點了直接進打卡畫面（類別先算好、鎖死） */
   function renderSchedule(list, h, today, farmers) {
-    $('scheduleList').innerHTML = scheduleHtml(list, h, today, farmers, state.myVisitList);
+    $('scheduleList').innerHTML = scheduleHtml(list, h, today, farmers, state.myVisitList) + lateMoreHtml(h);
     $('scheduleList').querySelectorAll('li.go').forEach(li => li.addEventListener('click', () => {
       openFromList(li.dataset.id, li.dataset.type); // 0.4.63 從清單進來也鎖死類別（先算好是一般／試作／推廣）
     }));
@@ -2147,6 +2214,8 @@
       el.textContent = String((isFinite(base) && raw.trim() !== '' ? base : 0) + n);
     }; // 0.5.16：從記下的底數加
     plus($n('statVisits'), pend.length); plus($n('msVisits'), c.allPending); /* 0.5.04 總拜訪：還沒上傳的不分月份都加 */ plus($n('statNew'), c.newN); plus($n('statCust'), c.custN);
+    const newSum = document.getElementById('newCustSum');
+    if (newSum && c.newN) newSum.textContent = newSum.textContent.replace('／', `（另有 ${c.newN} 位還沒上傳，上傳後才會列在下面）／`) + `（မတင်ရသေးသော ဖောက်သည် နောက်ထပ် ${c.newN} ဦး ရှိပါသေးသည်၊ တင်ပြီးမှ အောက်ပါစာရင်းတွင် ပါလာမည်）`; // 上面的數字有算他們，明細要講，不然兩邊對不起來（第30任，抓BUG第31輪）
     const pn = $n('homePendNote'); pn.hidden = !pend.length;
     pn.textContent = pend.length ? `含 ${pend.length} 筆還沒上傳的拜訪（上傳後主管那邊才看得到）／မတင်ရသေးသော ${pend.length} ခု ပါဝင်သည် (တင်ပြီးမှ မန်နေဂျာ ဘက်တွင် မြင်ရမည်)` : '';
   }
@@ -2303,7 +2372,7 @@
         <span>${t.cid ? `<b>${esc(t.name)}</b>：` : '' /* 第28任：沒綁農民的一般任務只寫內容 */}${biHtml(t.text, taskMy(t))} ${isDone ? '<span class="pill ok">已完成 ပြီးပြီ</span>' : wait ? '<span class="pill wait">已打勾 အမှန်ခြစ်ပြီး</span>' : '<span class="pill late">還沒做 မလုပ်ရသေး</span>'}`
           + `<br><small>${isDone ? '已完成 ပြီးပြီ ' + esc(String(t.doneAt || '').slice(5, 16)) + '<br>' : busy && unconf.has(t.id) ? '已送出，等連上網路確認（不能取消）／ပို့ပြီး၊ အင်တာနက်ချိတ်ပြီး အတည်ပြုချက် စောင့်နေ (ပယ်ဖျက်၍ မရ)<br>' : busy ? '送出中…（送出後就不能取消）／ပို့နေသည် (ပို့ပြီးလျှင် ပယ်ဖျက်၍ မရ)<br>' : wait ? '已打勾，有網路會自動送出（再按一下可取消）／အမှန်ခြစ်ပြီး၊ အင်တာနက်ရလျှင် အလိုအလျောက် ပို့မည် (ထပ်နှိပ်လျှင် ပယ်ဖျက်)<br>' : ''}`
           + `${esc(wordBi(t.by || '主管 မန်နေဂျာ')) + ' 派 ပေးသည်・' + esc(String(t.at || '').slice(0, 16).replace('T', ' '))}</small></span></label>
-        ${isDone ? '' : closed(t) ? '<small class="taskclosed">找不到這位客戶（可能已結案）：做完直接打勾，不用做請主管取消／ဤဖောက်သည် မတွေ့ပါ (စာရင်းပိတ်ပြီး ဖြစ်နိုင်) - ပြီးလျှင် တိုက်ရိုက် အမှန်ခြစ်ပါ၊ လုပ်ရန် မလိုလျှင် မန်နေဂျာကို ပယ်ဖျက်ခိုင်းပါ</small>' : !t.cid ? '' /* 第28任：一般任務沒有要去拜訪的農民，不放「去拜訪」 */ : `<button type="button" class="btn2 small" data-taskgo="${esc(t.cid)}`
+        ${isDone ? '' : closed(t) ? '<small class="taskclosed">你的客戶名單裡沒有這位（可能已結案，或改由別人負責）：照任務內容做，做完直接打勾；不用做請主管取消／သင့် ဖောက်သည်စာရင်းတွင် ဤဖောက်သည် မရှိပါ (စာရင်းပိတ်ပြီး ဖြစ်နိုင်သည် သို့မဟုတ် အခြားသူ တာဝန်ယူနေ ဖြစ်နိုင်) - လုပ်ငန်းပါ အကြောင်းအရာအတိုင်း လုပ်ပြီးလျှင် တိုက်ရိုက် အမှန်ခြစ်ပါ၊ မလုပ်ရတော့လျှင် မန်နေဂျာကို ပယ်ဖျက်ခိုင်းပါ</small>' : !t.cid ? '' /* 第28任：一般任務沒有要去拜訪的農民，不放「去拜訪」 */ : `<button type="button" class="btn2 small" data-taskgo="${esc(t.cid)}`
           + `">去拜訪<br>သွားမည်</button>`}</li>`;
     };
     // 0.4.63 董事長：一邊看主管派的任務、一邊看自己的進度 → 上面一行總結＋進度條
@@ -2373,6 +2442,7 @@
     const opt = arr => arr.map(x => `<option value="${esc(x)}"></option>`).join('');
     $('dlCrops').innerHTML = opt(o.crops);
     refreshPriceCrops(); // 0.4.89 價格列作物下拉：先建好的列補上作物選項
+    refreshPriceUnits();
     $('dlFerts').innerHTML = opt(o.fertilizers);
     $('dlBrands').innerHTML = opt(o.brands);
     const keep = $('pArea').value;
@@ -2560,6 +2630,7 @@
   /** 換類別：同一組農民（一般／試作／推廣）客戶清單一樣，只重算試作區；盤商↔種子商客戶清單不同，要重讀 */
   async function setCat(cat) {
     if (!CAT_TYPES[cat] || cat === state.cat) return;
+    if (state.lockedOut) return; // 解鎖沒過：只能存原本這一筆（見 lockForm）
     if (state.catLocked && ['農戶', '試作', '推廣', '盤商', '種子商'].indexOf(cat) >= 0 && cat !== state.entryCat) return; // 0.4.51 鎖死：任何路徑都不能切到另外兩種（結案、回到原類別照常）
     if (state.closeOnly && cat !== state.entryCat) return; // 0.4.57 從「我的進度」進來結案：不能切去拜訪
     const sameTypes = CAT_TYPES[cat][0] === CAT_TYPES[state.cat][0];
@@ -2701,6 +2772,7 @@
     sel.value = '';
   }
   function applyQuickFill() {
+    if (state.lockedOut) return; // 解鎖沒過：不能一位一位看舊客戶的電話地址（第30任，抓BUG第30輪）
     const c = (state.quickList || []).find(x => x.id === $n('quickFill').value);
     if (!c) return;
     QUICK_KEYS.forEach(k => { const el = $n(PROFILE_INPUTS[k]); el.value = c[k] == null ? '' : String(c[k]); });
@@ -2882,7 +2954,9 @@
       if (typeof refreshSave === 'function') refreshSave();
     }
     // 0.4.82 多久沒回訪：後台的最後拜訪日、這支手機剛打（還沒同步）的，取比較新的那天
-    const age = `<p class="sub">${visitAgeHtml([c.lastVisit, local[0] ? dayOf(local[0].deviceTime) : ''].filter(Boolean).sort().pop(), mmDay(0), c)}</p>` + (o.box ? farmerFactsHtml(c, trials, (((await Store.getMeta('options')) || state.options || {}).areaUnit), ((await Store.getMeta('options')) || state.options || {})) : ''); /* 第28任：打卡畫面的農民資料已經放在搜尋框正下方（renderFarmerInfo），進度卡不再重複；首頁「我的進度」照舊列 */ // 抓BUG第6輪 手機組2：先讀手機資料庫（同步存的最新），讀不到才用記憶體那份（同 fillPlantForm） // 第27任：種植日期、面積、種子、備註；抓BUG第5輪 手機組2：首頁「我的進度」還沒讀過選單，單位從手機資料庫讀
+    // 跟清單用同一支 latestVisitDay：被後台拒收的那筆不算去過（第30任，抓BUG第32輪）
+    const lastDay = latestVisitDay(c.lastVisit, [cid].concat(local.map(v => v.farmerId)), local);
+    const age = `<p class="sub">${visitAgeHtml(lastDay, mmDay(0), c)}</p>` + (o.box ? farmerFactsHtml(c, trials, (((await Store.getMeta('options')) || state.options || {}).areaUnit), ((await Store.getMeta('options')) || state.options || {})) : ''); /* 第28任：打卡畫面的農民資料已經放在搜尋框正下方（renderFarmerInfo），進度卡不再重複；首頁「我的進度」照舊列 */ // 抓BUG第6輪 手機組2：先讀手機資料庫（同步存的最新），讀不到才用記憶體那份（同 fillPlantForm） // 第27任：種植日期、面積、種子、備註；抓BUG第5輪 手機組2：首頁「我的進度」還沒讀過選單，單位從手機資料庫讀
     if (o.home && !c.lastVisit && !trials.length && !recent.length) {
       box.innerHTML = H3 + age + `<p>這位${c.type && c.type !== '農民' ? '客戶' : '農民'}還沒有拜訪紀錄。<br>` + '<span class="my">မှတ်တမ်း မရှိသေး</span></p>';
       return;
@@ -2929,9 +3003,17 @@
   /** ① 進度卡標題：農民姓名、電話（點了直接撥）、地址（沒填地址就顯示地區）（0.4.49 董事長） */
   /** 電話號碼轉成「點了能撥」的數字：緬文數字先換成 0-9，再拿掉空白、橫線這些（0.4.92 低2：緬文數字先轉 0-9） */
   const telDigits = phone => String(phone || '').replace(/[\u1040-\u1049]/g, ch => String(ch.charCodeAt(0) - 0x1040)).replace(/[^0-9+]/g, '');
+  /**
+   * 電話做成點了就能撥的連結。一格寫兩支（「09…／09…」「09…, 09…」）時一支一個，
+   * 不然號碼黏成一長串、撥不通（第30任，抓BUG第32輪）
+   */
+  function phoneLinks(phone) {
+    const whole = String(phone), parts = whole.split(/([/／,，、;；\n]+)/); // 單數位置是分隔符號，留著照印
+    const several = parts.length > 1 && parts.every((part, i) => i % 2 || telDigits(part).length >= 8);
+    return (several ? parts : [whole]).map((part, i) => (i % 2 ? esc(part) : `<a href="tel:${esc(telDigits(part))}">${esc(part)}</a>`)).join('');
+  }
   function progressHeader(c) {
-    const tel = telDigits(c.phone);
-    const who = [c.name ? `<b>${esc(c.name)}</b>` : '', c.phone ? `📞 <a href="tel:${esc(tel)}">${esc(c.phone)}</a>` : '', (c.address || c.area) ? `📍 ${esc(c.address || areaBi(c.area))}` : ''].filter(Boolean).join('　');
+    const who = [c.name ? `<b>${esc(c.name)}</b>` : '', c.phone ? `📞 ${phoneLinks(c.phone)}` : '', (c.address || c.area) ? `📍 ${esc(c.address || areaBi(c.area))}` : ''].filter(Boolean).join('　');
     return `<h3>之前的進度／ယခင် တိုးတက်မှု${who ? `<span class="who">${who}</span>` : ''}</h3>`;
   }
   /** 第27任 2026-11-18 董事長「業務選農民，備註看不見、幾號種植、拿幾包種子給農民、農民面積，業務端要看得到」：
@@ -3005,10 +3087,9 @@
   function dealerInfoHtml(c) {
     const has = x => x !== '' && x != null && String(x).trim() !== '';
     const row = (k, v) => (has(v) ? `<li>${factLabelHtml(k)}：${esc(String(v))}</li>` : '');
-    const tel = telDigits(c.phone);
     const rows = [
       `<li>${factLabelHtml('簽約')}：<span class="signtag ok">已簽約／စာချုပ်ချုပ်ပြီး</span></li>`,
-      has(c.phone) ? `<li>${factLabelHtml('電話')}：<a href="tel:${esc(tel)}">${esc(c.phone)}</a></li>` : '',
+      has(c.phone) ? `<li>${factLabelHtml('電話')}：${phoneLinks(c.phone)}</li>` : '',
       row('地址', c.address), row('地區', areaBi(c.area)), row('編號', [c.id, wordBi(c.type)].filter(Boolean).join('・')), row('老闆', c.owner),
       row('作物', has(c.crop) ? cropText(String(c.crop)) : ''), row('品牌', c.brand), row('其他', c.fertilizer),
       row('負責', c.staff), row('下次回訪', c.nextDue), row('備註', c.note)
@@ -3031,10 +3112,9 @@
     }
     if ($('farmer').value !== cid) return; // 查的途中換了農民
     const options = (await Store.getMeta('options')) || state.options || {};
-    const tel = telDigits(c.phone);
     const has = x => x !== '' && x != null && String(x).trim() !== '';
     const contact = [
-      has(c.phone) ? `<li>${factLabelHtml('電話')}：<a href="tel:${esc(tel)}">${esc(c.phone)}</a></li>` : '',
+      has(c.phone) ? `<li>${factLabelHtml('電話')}：${phoneLinks(c.phone)}</li>` : '',
       has(c.address) ? `<li>${factLabelHtml('地址')}：${esc(c.address)}</li>` : '',
       has(c.area) ? `<li>${factLabelHtml('地區')}：${esc(areaBi(c.area))}</li>` : '',
       c.lat != null && c.lng != null && c.lat !== '' ? `<li><a href="https://www.google.com/maps/search/?api=1&query=${esc(c.lat)},${esc(c.lng)}" target="_blank" rel="noopener">田區導航 ↗<span class="my">လယ်ကွက် လမ်းညွှန် ↗</span></a></li>` : ''
@@ -3106,7 +3186,7 @@
     state.closeWait = { cid, wait: w };
     return { wait: w, trials };
   }
-  function PROGRESS_WAIT_HTML() { return `<p class="err">⏳ ${esc('這位已送結案、等主管確認中，不能再送一次（主管確認或退回後才能再送）／စာရင်းပိတ်ရန် ပို့ပြီးပါပြီ၊ မန်နေဂျာ စစ်ဆေးနေဆဲ၊ ထပ်မပို့ရ')}</p>`; }
+  function PROGRESS_WAIT_HTML() { return `<p class="err">⏳ ${esc('這位已送結案、等主管確認中，不能再送一次（主管確認或退回後才能再送）／စာရင်းပိတ်ရန် ပို့ပြီးပါပြီ၊ မန်နေဂျာ စစ်ဆေးနေဆဲ၊ ထပ်ပို့၍ မရပါ（မန်နေဂျာ အတည်ပြု သို့မဟုတ် ပယ်ချပြီးမှ ထပ်ပို့နိုင်သည်）')}</p>`; }
   /* 第28任 2026-11-21 董事長「之前進度也要分左右兩組」（截圖：上次拜訪那筆對照農民的三段字和照片擠在同一欄）：
      對照農民的拜訪（打字有【自己的】【別間公司】【別的作物】三段）在進度卡也切兩欄：左「公司內部」放自己的那段和照片，
      右「對照組」放別間公司、別的作物和它們的照片（跟生長過程同一套拆法 cmpSplitText、照片照段落編號分邊）。
@@ -3193,7 +3273,7 @@
     $n('cropEditBtn').hidden = ro;
     const t = $n('cropSumText');
     t.textContent = [crop ? `作物 သီးနှံ ${cropText(crop)}` : '', vari ? `品種 မျိုး ${vari}` : '', code ? `代碼 ကုဒ် ${code}` : ''].filter(Boolean).join('｜')
-      || (ro ? '作物、品種、代碼還沒填（請到「種植資料」補）／သီးနှံ၊ မျိုး၊ ကုဒ် မဖြည့်ရသေး (「စိုက်ပျိုးမှု」 တွင် ဖြည့်ပါ)' : '');
+      || (ro ? '作物、品種、代碼還沒填（到「執行任務」的「我負責的客戶」，按「✎ 修改種植資料」補填）／သီးနှံ၊ မျိုး၊ ကုဒ် မဖြည့်ရသေး (「လုပ်ငန်း」 ရှိ 「ကျွန်ုပ် တာဝန်ယူသော ဖောက်သည်」 တွင် 「စိုက်ပျိုးမှု အချက်အလက် ပြင်ရန်」 ကို နှိပ်ပြီး ဖြည့်ပါ)' : '');
   }
   /* ───── 「這位有沒有結案在等主管確認」：只在 closeWaitNow 一個地方判斷（0518R4，GPT 0518R3-2～4）─────
      原本進度卡、試作框、同步後、存檔前各自判斷、各存一份新舊旗標，一輪一輪補漏洞（0518R1～R3）；改成需要時用「當下」的資料重算：
@@ -3210,7 +3290,7 @@
     const isLocal = local.some(v => v && v.closing && !v.closingDropped && !v.missingCustomer && (v.status === 'pending' || (!got && v.status === 'uploaded'))); // 沒拿到後台回答時，已上傳（手機留 7 天）的也算（0.4.97 手機 4A）
     const fresh = got && typeof ans.closeWaiting === 'boolean' && ans.serverTime > 0 && !!snap.ver && ans.serverTime > snap.ver.t && ans.rev === snap.ver.rev;
     const helds = snap.trials.map(t => t && t.held).concat(snap.allHeld || []); // 0518R4-3：這位全部後台試作的 held（「結案在等」是整位客戶的事，不只挑中的那一件）
-    const srvWait = fresh ? (ans.closeWaiting || !!ans.prevWait) /* 0518R6 待確認 2：比快取新、但比已知在等那次舊 */ :(got && (ans.closeWaiting === true || !!ans.lastWait)) || (!!ans && !!ans.prevWait) || helds.some(h => h === true); // 0518R5-2：prevWait＝之前已知在等、這次分不出新舊
+    const srvWait = fresh ? (ans.closeWaiting || !!ans.prevWait) /* 0518R6 待確認 2：比快取新、但比已知在等那次舊 */ :(got && (ans.closeWaiting === true || !!ans.lastWait)) || (!!ans && !!ans.prevWait) || helds.some(h => h === true) || snap.custHeld === true; // custHeld：客戶清單上就寫著在等確認（沒網路、或後台不給讀這家的紀錄時靠它擋；第30任，抓BUG第29輪 P5）。0518R5-2：prevWait＝之前已知在等、這次分不出新舊
     return { wait: isLocal ? 'local' : srvWait ? 'server' : '', fresh, unknown: helds.some(h => h === null) || snap.unknownAll === true }; // 0518R6-1：unknownAll＝closeUnknownNow
   }
   /** ② 手機快取的版本：[srvDataAt 的後台時間, cacheRev]，同一個交易讀 */
@@ -3242,14 +3322,29 @@
     }
     return Object.assign(await read(), { ver: null });
   }
+  /**
+   * 主管已經退回的結案不算「在等確認」。手機上已經收到退回（首頁紅框叫他修改後重送），
+   * 到沒訊號的田裡要重送時，原本還是被擋下說「等主管確認中」（第30任，抓BUG第30輪）。退回的那筆和更早的都拿掉，之後重送的照算
+   */
+  async function withoutRejected(cid, visits) {
+    if (!visits.some(v => v && v.closing && v.status === 'uploaded')) return visits;
+    const back = (((await Store.getMeta('home')) || {}).rejected || []).find(x => x && x.id && String(x.cid) === String(cid));
+    const sent = back && visits.find(v => v.id === back.id);
+    if (!sent) return visits;
+    return visits.filter(v => !(v.closing && v.status === 'uploaded' && v.deviceTime <= sent.deviceTime));
+  }
   /** ② 用當下的資料判斷這位有沒有結案在等（見上面說明）；回 { wait, fresh, unknown, byCat, trials } */
   async function closeWaitNow(cid) {
     const gen = Number(state.waitGen) || 0; // 0518R8-1：跟 ans 同時記下開始時的版本號；套用前比對（applyCloseWait）
     const ans = state.histAns && state.histAns.cid === cid ? state.histAns : null;
     const realOf = {}; ((await Store.getMeta('farmers')) || []).forEach(f => { if (f && f.tempId && f.id) realOf[f.tempId] = f.id; }); // 新客戶還沒上傳完的拜訪記的是臨時編號
-    const local = (await myVisits()).filter(v => v.farmerId === cid || realOf[v.farmerId] === cid);
+    const mineHere = (await myVisits()).filter(v => v.farmerId === cid || realOf[v.farmerId] === cid);
     const snap = await trialsSnapshotFor(cid);
-    return Object.assign(decideCloseWait(local, ans, snap), { byCat: snap.byCat, trials: snap.trials, gen });
+    const local = await withoutRejected(cid, mineHere);
+    const answerOld = local !== mineHere && !!ans && !!snap.ver && !(ans.serverTime > snap.ver.t); // 上次問到「在等」，後來手機已經收到「退回」：以退回為準
+    const cust = (state.allCustomers || []).find(x => x && x.id === cid) || {};
+    snap.custHeld = cust.closeHeld === true || cust.signWait === true;
+    return Object.assign(decideCloseWait(local, answerOld ? null : ans, snap), { byCat: snap.byCat, trials: snap.trials, gen });
   }
   /** ③ 把判斷結果套到畫面狀態：closeWait（結案存檔鈕、提示照它）、試作框那一件（held 用最新的）、試作框文字與結束鈕 */
   /*  0518R8-1（GPT）：重算開始後，等待狀態的版本號（state.waitGen：查詢開始、記下新回答都會換）變了 → 這份是舊的，不套用、回 false
@@ -3347,8 +3442,15 @@
     const owner = sel === '__new' ? '' : String(((state.allCustomers || []).find(x => x.id === sel) || {}).staff || '');
     const notMine = !!owner && !!state.myName && owner !== String(state.myName);
     if (notMine) { $('trialStartBtn').hidden = true; $('trialEndBtn').hidden = true; $('trialNow').textContent += `（負責業務：${owner}，開始、結束請由負責業務處理／တာဝန်ခံ ${owner} သာ စတင်၊ ပြီးဆုံးနိုင်သည်）`; }
-    trialBoxMode(sel, cat, t, unk, waitC, notMine);
-    trialBoxOldKind(sel, cat, t, notMine);
+    // 結案在等主管確認：送結案的這支手機已經把那件記成結束，看起來像「沒有進行中」→ 原本會自動打開開始表單，
+    //   業務照存就多一件永遠進行中的對照（第30任，抓BUG第29輪 P3）。等確認時不給開始新的，跟別人負責的一樣收起來
+    const waitNew = !t && sel !== '__new' && !!cw && !!cw.wait;
+    if (waitNew) {
+      $('trialStartBtn').hidden = true;
+      $('trialNow').textContent = TRIAL_WAIT_TEXT;
+    }
+    trialBoxMode(sel, cat, t, unk, waitC, notMine || waitNew);
+    trialBoxOldKind(sel, cat, t, notMine || waitNew);
     if (typeof paintNewTrial === 'function') paintNewTrial(); // 0534：新農民改寫框上方說明（不寫「目前沒有進行中」）、品項＝作物、品種那一行
   }
   /**
@@ -3591,7 +3693,7 @@
   const noMeetShown = () => { const s = $('farmer').value; return !!s && s !== '__new' && state.cat !== '結案' && !state.dealerClose; };
   const NM_TEXT = {
     // 0.4.58 董事長：農民只要跑到「有見到面 → 跟農民聊了什麼；沒見到面 → 匯報了什麼」，存起來給主管看
-    farmer: { yes: '有見到農民 → 寫聊了什麼<span class="my">တွေ့ပြီ → ပြောခဲ့သည်များ ရေးမည်</span>', no: '沒見到／農民拒絕 → 寫匯報、下次再訪<span class="my">မတွေ့ / ငြင်း → အစီရင်ခံ ရေးမည်</span>',
+    farmer: { yes: '有見到農民 → 寫聊了什麼<span class="my">တွေ့ပြီ → ပြောခဲ့သည်များ ရေးမည်</span>', no: '沒見到／農民拒絕 → 寫匯報、下次再訪<span class="my">မတွေ့ / ငြင်း → အစီရင်ခံ ရေး၊ နောက်တစ်ကြိမ် ပြန်သွားမည်</span>',
       opts: [['沒見到農民', '沒見到農民／မတွေ့'], ['農民拒絕', '農民拒絕／ငြင်းဆို'], ['其他', '其他／အခြား']] },
     // 0.4.52 董事長：種子商跟盤商一樣拜訪「失敗就下次拜訪，成功就寫匯報紀錄」
     dealer: { yes: '成功拜訪 → 寫匯報紀錄<span class="my">တွေ့ပြီ → အစီရင်ခံ ရေးမည်</span>', no: '失敗（沒見到／被拒絕）→ 下次拜訪<span class="my">မအောင်မြင် → နောက်တစ်ကြိမ်</span>',
@@ -3704,9 +3806,11 @@
     if ($('fPest').value === '有' && !$('fPestNote').value.trim()) miss.push('病蟲害說明 ပိုးမွှား / ရောဂါ အသေးစိတ်');
     return miss;
   }
+  const TRIAL_WAIT_TEXT = '結案待確認 စာရင်းပိတ်ရန် စစ်ဆေးဆဲ';
   const collectFailure = () => ({ weather: $('fWeather').value, temp: $('fTemp').value, fert: $('fFert').value.trim(), water: $('fWater').value, pest: $('fPest').value, pestNote: $('fPestNote').value.trim(), reason: $('fReason').value.trim() });
   function trialProblem() {
     // 0.5.09：0.5.08 的「試作／推廣新增農民一定要同時開始」拿掉——現在建檔就寫死是試作／推廣農民（客戶清單類型欄），沒開始也不會掉到一般
+    if (state.trialMode === 'start' && state.closeWait && state.closeWait.cid === $('farmer').value && ['local', 'server'].indexOf(state.closeWait.wait) >= 0) return TRIAL_WAIT_TEXT;
     if (state.trialMode === 'end' && !state.activeTrial) return `找不到進行中的${state.cat}，請重新選一次客戶／${CAT_MY[state.cat]} ရှာမတွေ့၊ ဖောက်သည် ပြန်ရွေးပါ`; // T9
     if (state.trialMode === 'end' && state.closeWait && state.closeWait.cid === $('farmer').value && state.closeWait.wait === 'checking') return '正在查這位之前的結案紀錄，請等幾秒再按／ယခင် စာရင်းပိတ်မှု စစ်နေသည်၊ စက္ကန့်အနည်းငယ် စောင့်ပါ'; // 0.5.18 R2（GPT 0518R1-1）：還不知道有沒有結案在等，先不給結束
     if (state.trialMode === 'end' && state.activeTrial && (typeof trialUnknown === 'function' ? trialUnknown($('farmer').value, state.activeTrial) : state.activeTrial.held === null)) return '這件的結案狀態未知（後台讀不到結案紀錄），現在不能結束，請洽主管／စာရင်းပိတ်မှု အခြေအနေ မသိ (ဆာဗာ ဖတ်မရ)၊ ယခု ပြီးဆုံး၍ မရပါ၊ မန်နေဂျာကို မေးပါ'; // 0518R3-2
@@ -3776,6 +3880,16 @@
     $n('mRowsBox').hidden = !/玉米|corn|maize|ပြောင်း/i.test(String(c.crop || ''));
     calcMeasureDays();
   }
+  /** 主管退回的結案：把上次填的採收量測放回來（舊後台沒帶就不動；第30任，抓BUG第29輪） */
+  function putMeasure(measure) {
+    if (!measure) return;
+    const cells = { mVariety: 'variety', mCount: 'sampleCount', mCountUnit: 'sampleUnit', mWeight: 'weightKg', mHusk: 'husk', mLength: 'length', mLenUnit: 'lengthUnit', mRows: 'rows', mSow: 'sowDate', mHarvest: 'harvestDate' };
+    Object.keys(cells).forEach(id => {
+      const value = measure[cells[id]];
+      if (value !== '' && value != null) $n(id).value = String(value);
+    });
+    calcMeasureDays();
+  }
   /** 量測檢查：數字不能負、採收日不能早於播種日、不能晚於今天 */
   function measureProblem() {
     // 0.4.92 低1（第11任第四輪）：數字框打成「1,5」「12,000」時瀏覽器給的值是空的（validity.badInput）→ 原本當沒填、整份量測默默不送 → 先擋、請只填數字
@@ -3814,7 +3928,7 @@
     // state.closeWait 由打卡畫面的進度卡寫（renderProgress：後台最近一筆結案還「待主管確認」，或這支手機還有沒上傳的結案）
     const waitOf = cid => !!cid && !!state.closeWait && state.closeWait.cid === cid && !!state.closeWait.wait;
     const WAIT_MSG = state.closeWait && state.closeWait.wait === 'checking' ? '正在查這位之前的結案紀錄，請等幾秒再按／ယခင် စာရင်းပိတ်မှု စစ်နေသည်၊ စက္ကန့်အနည်းငယ် စောင့်ပါ' // 0.4.97 手機 4B
-      : '這位已送結案、等主管確認中，不能再送一次（主管確認或退回後才能再送）／စာရင်းပိတ်ရန် ပို့ပြီးပါပြီ၊ မန်နေဂျာ စစ်ဆေးနေဆဲ၊ ထပ်မပို့ရ';
+      : '這位已送結案、等主管確認中，不能再送一次（主管確認或退回後才能再送）／စာရင်းပိတ်ရန် ပို့ပြီးပါပြီ၊ မန်နေဂျာ စစ်ဆေးနေဆဲ၊ ထပ်ပို့၍ မရပါ（မန်နေဂျာ အတည်ပြု သို့မဟုတ် ပယ်ချပြီးမှ ထပ်ပို့နိုင်သည်）';
     if (state.dealerClose) { // 0.4.42 盤商、種子商結案：洽談結果＋說明必填，送主管審核
       const sel = $('farmer').value;
       if (!sel || sel === '__new') return '請先選要結案的' + state.cat + '／ဖောက်သည် ရွေးပါ';
@@ -3823,7 +3937,7 @@
       return miss.length ? `結案要填：${miss.join('、')}／စာရင်းပိတ်ရန် ဖြည့်ပါ` : '';
     }
     if ((state.cat === '盤商' || state.cat === '種子商') && dealerSignOn() && waitOf($('farmer').value)) return WAIT_MSG; // 0.4.92 低5：簽約同理
-    if ((state.cat === '盤商' || state.cat === '種子商') && dealerSignOn()) return String($n('dcNote').value).trim() ? '' : '已簽約要寫簽約內容（簽了什麼、從什麼時候開始）／စာချုပ်ချုပ်ပြီးပါက စာချုပ် အကြောင်းအရာ ရေးပါ (မည်သည်ချုပ်သည်၊ မည်သည့်အချိန် စသည်)'; // 0.4.75
+    if ((state.cat === '盤商' || state.cat === '種子商') && dealerSignOn()) return String($n('dcNote').value).trim() ? '' : '已簽約要寫簽約內容（簽了什麼、從什麼時候開始）／စာချုပ်ချုပ်ပြီးပါက စာချုပ် အကြောင်းအရာ ရေးပါ (ဘာကို ချုပ်ခဲ့သည်၊ ဘယ်အချိန်မှ စမည်)'; // 0.4.75
     if (state.cat !== '結案') return '';
     // 業務BUG#3：農民結案只能選已經有的農民，不能在這裡新增（選單已拿掉「＋新增農民」，這裡再擋一次）
     const sel0 = $('farmer').value;
@@ -3840,8 +3954,8 @@
     // 抓BUG第2輪（小助手2 提、第24任修）：勾了種植失敗、但試作／推廣結果選「成功」＝矛盾，價格照要填 → 原本提示還說「勾種植失敗就不用填」，業務會困惑；這時改說要把結果改成失敗
     const contra = typeof document !== 'undefined' && !!document.getElementById('cPlantFail') && typeof closePlantFailOn === 'function' && closePlantFailOn()
       && !!document.getElementById('closeTrialBox') && !$n('closeTrialBox').hidden && $n('cTrialOutcome').value === '成功';
-    if (miss.length) return `結案要填：${miss.join('、')}／စာရင်းပိတ်ရန် ဖြည့်ပါ` + (contra ? '（勾了「種植失敗」但結果選「成功」：真的沒收成請把結果改成「失敗」就不用填／စိုက်ပျိုးမှု မအောင်မြင် ခြစ်ထားသော်လည်း ရလဒ် အောင်မြင် ဖြစ်နေသည် - မရိတ်ရလျှင် ရလဒ်ကို မအောင်မြင် ဟု ပြောင်းပါ）'
-      : typeof document !== 'undefined' && document.getElementById('cPlantFail') ? '（作物失敗沒收成：勾「種植失敗」或結果選「失敗」就不用填／သီးနှံ မအောင်မြင်၍ မရိတ်ရလျှင် စိုက်ပျိုးမှု မအောင်မြင် ခြစ်ပါ သို့မဟုတ် ရလဒ် မအောင်မြင် ရွေးပါ）' : '');
+    if (miss.length) return `結案要填：${miss.join('、')}／စာရင်းပိတ်ရန် ဖြည့်ပါ` + (contra ? '（勾了「種植失敗」但結果選「成功」：真的沒收成請把結果改成「失敗」就不用填／「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ထားသော်လည်း ရလဒ် 「အောင်မြင်」 ရွေးထားသည် - တကယ် ရိတ်သိမ်းစရာ မရှိလျှင် ရလဒ်ကို 「မအောင်မြင်」 ဟု ပြောင်းပါက ဖြည့်ရန် မလိုပါ）'
+      : typeof document !== 'undefined' && document.getElementById('cPlantFail') ? '（作物失敗沒收成：勾「種植失敗」或結果選「失敗」就不用填／သီးနှံ မအောင်မြင်၍ ရိတ်သိမ်းစရာ မရှိလျှင် 「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ပါ သို့မဟုတ် ရလဒ် 「မအောင်မြင်」 ရွေးပါက ဖြည့်ရန် မလိုပါ）' : '');
     // 2號 0.4.63 低#6：輸入框的 min=0 只有表單送出才擋，這裡自己檢查：價格、產量要大於 0（不能負數或 0）
     const bad = [['cPrice', '價格 ဈေးနှုန်း'], ['cYield', '產量 အထွက်နှုန်း']].filter(([id]) => (!failClose || String($(id).value).trim()) && !(Number($(id).value) > 0)).map(([, n]) => n);
     if (bad.length) return `${bad.join('、')}要大於 0／၀ ထက် ကြီးရမည်`;
@@ -4019,6 +4133,7 @@
       const ambig = !!(keep && ref && isFinite(ref.acc) && ref.acc <= 100 && nw.acc > 100 && gpsDistM(ref, nw) <= nw.acc * 2);
       state.gps = nw;
       if (!ambig) state.gpsAt = fixAt;
+      else state.gpsRoughAt = fixAt; // 粗略位置是什麼時候抓到的（gpsAt 故意不更新，見上面）
       state.gpsAmbig = ambig;
       state.gpsRef = ambig ? ref : null;
       if (typeof fillGpsBox === 'function') fillGpsBox(); // 0520R4 I5：新增客戶表單的「GPS 座標」跟著換（原本只在拍照時填，存檔前補抓到新位置不更新）
@@ -4160,8 +4275,10 @@
     else if (!info.date) parts.push('無法確認是不是現拍');
     return parts.join('，');
   }
+  /** 讀檔案內容：iOS 13 以前沒有 arrayBuffer，原本每張照片都被說成「讀不了、可能是 HEIC」（第30任，抓BUG第29輪 P10）。手機更新途中可能還是舊 core.js，沒有這支就照舊 */
+  const readBytes = blob => (FarmCore.bytesOf ? FarmCore.bytesOf(blob) : blob.arrayBuffer());
   async function processPhoto(file, source) {
-    const info = exifInfo(await file.slice(0, 256 * 1024).arrayBuffer());
+    const info = exifInfo(await readBytes(file.slice(0, 256 * 1024)));
     // iPhone 會把照片裡的拍攝時間拿掉，這時改看檔案時間
     const taken = info.date || (file.lastModified ? new Date(file.lastModified) : null);
     const old = taken && Math.abs(Date.now() - taken.getTime()) > 10 * 60 * 1000;
@@ -4242,7 +4359,7 @@
     const pd = f === '__new' ? $n('pPlantDate').value : c.plantDate;
     const g = stageGuess(pd, mmDay(0));
     if (!state.stageManual) sel.value = g;
-    $n('stageHint').textContent = g ? `依種植日期建議：${g}（可以改）／စိုက်ရက်အရ အကြံပြု：${STAGE_MY[g]}` : '沒有種植日期，請自己選；沒得選就選「不選」並寫原因（到「種植資料」補上種植日期，之後就會自動建議）／စိုက်ရက် မရှိ၍ ကိုယ်တိုင် ရွေးပါ၊ မရွေးနိုင်လျှင် 「မရွေး」 ရွေးပြီး အကြောင်းရင်း ရေးပါ (「စိုက်ပျိုးမှု」 တွင် စိုက်ရက် ဖြည့်ပြီးလျှင် အလိုအလျောက် အကြံပြုမည်)';
+    $n('stageHint').textContent = g ? `依種植日期建議：${g}（可以改）／စိုက်ရက်အရ အကြံပြု：${STAGE_MY[g]}` : '沒有種植日期，請自己選；沒得選就選「不選」並寫原因（到「執行任務」的「我負責的客戶」，按「✎ 修改種植資料」補填種植日期，之後就會自動建議）／စိုက်ရက် မရှိ၍ ကိုယ်တိုင် ရွေးပါ၊ မရွေးနိုင်လျှင် 「မရွေး」 ရွေးပြီး အကြောင်းရင်း ရေးပါ (「လုပ်ငန်း」 ရှိ 「ကျွန်ုပ် တာဝန်ယူသော ဖောက်သည်」 တွင် 「စိုက်ပျိုးမှု အချက်အလက် ပြင်ရန်」 ကို နှိပ်ပြီး ဖြည့်ပါ၊ စိုက်ရက် ဖြည့်ပြီးလျှင် အလိုအလျောက် အကြံပြုမည်)';
     $n('stageWhyBox').hidden = !!sel.value;
   }
   /** ① 第26任 2026-11-18 董事長（截圖：還在生長期，業務選了「開花」）：選的階段比種植天數推算的還後面 → 回 { guess, days }，沒問題回 null。
@@ -4307,14 +4424,64 @@
     return '對照農民兩段都要打字：還缺「' + emptyGroups.map(g => CMP_TITLE[g]).join('、') + '」'
       + '／နှိုင်းယှဉ် လယ်သမားအတွက် အပိုင်းနှစ်ခုလုံး စာရိုက်ရန်လိုအပ်ပါသည် - 「' + emptyGroups.map(g => CMP_TITLE_MY[g]).join('၊ ') + '」လိုအပ်နေပါသည်';
   }
+  /**
+   * 離開兩組畫面（去按「開始新的對照」）：兩段打字都接回一般打字欄，存檔只讀那一欄。
+   * 原本只放回「自己的」，別間公司的名字和那段字留在看不見的格子，存檔後就不見了（第30任，抓BUG第29輪 P4）
+   */
+  function cmpLeave() {
+    const own = $n('cmpNote1'), other = $n('cmpNote2');
+    const company = String(($n('cmpCo') || {}).value || '').trim(), otherText = String((other || {}).value || '').trim();
+    const otherPart = otherText ? `【別間公司${company ? '：' + company : ''}】${otherText}` : '';
+    const text = [String(own.value || ''), otherPart].filter(Boolean).join('\n');
+    if (otherPart || state.cmpLeft) state.cmpLeft = otherPart ? { text, own: own.value } : null;
+    $('note').value = text;
+    own.value = '';
+    state.cmpLast = '';
+  }
+  /**
+   * 離開兩組畫面以後，業務在最下面換行補打的字是講自己這邊的；上面剛好是「別間公司」那段，
+   * 不移開的話主管頁、Word 會算成別間公司的。接在同一行後面的照舊算別間公司（第30任，抓BUG第32輪）
+   */
+  function cmpOwnFirst(text) {
+    const left = state.cmpLeft, before = left ? left.text.trim() : '';
+    if (!before || cmpOn() || !text.startsWith(before + '\n')) return text;
+    const own = left.own.trim(), added = text.slice(before.length).trim();
+    return [own, added, before.slice(own.length).trim()].filter(Boolean).join('\n');
+  }
+  /**
+   * 兩組畫面拍了別間公司的照片，後來改按「開始新的對照」：存檔那一刻才補「（照片 N）」。
+   * 不補的話，主管頁和 Word 會把別間公司的照片當成自己的；離開兩組畫面時就寫也不行，之後刪照片、再拍，號碼會對不上（第30任，抓BUG第31輪）
+   */
+  function cmpNumbered(typed) {
+    const text = cmpOwnFirst(typed);
+    const numbersOf = isMine => {
+      const list = (state.photos || []).map((p, i) => ((p.group !== '別家') === isMine ? i + 1 : 0)).filter(Boolean);
+      return list.length ? '（照片 ' + list.join('、') + '）' : '';
+    };
+    if (cmpOn() || state.cat !== '試作' || !numbersOf(false)) return text;
+    const at = text.search(/^【別間公司[^】]*】/m);
+    const own = (at < 0 ? text : text.slice(0, at)).replace(/^【自己的】(（照片[^）]*）)?/, '').trim();
+    const other = at < 0 ? '【別間公司】' : text.slice(at);
+    return `【自己的】${numbersOf(true)}${own}\n` + other.replace(/^(【別間公司[^】]*】)(（照片[^）]*）)?/, (all, head) => head + numbersOf(false));
+  }
+  /** 切回兩組畫面：字沒再改過就照原樣分回兩格；改過的整段放「自己的」，別間公司那格清空，才不會重複 */
+  function cmpBack() {
+    const left = state.cmpLeft;
+    if (!left) return;
+    state.cmpLeft = null;
+    if ($('note').value !== left.text) { $n('cmpNote2').value = ''; return; }
+    $n('cmpNote1').value = left.own;
+    $('note').value = '';
+  }
   /** 三段打字＋每組是第幾張照片，合成一份打字內容（寫進 #note） */
   function cmpCompose() {
     // 抓BUG第8輪 手機組1、2：原本一進三組就整份蓋掉 #note → 一般畫面或開始表單打的字消失。改成：#note 裡不是上次合成的字，先搬進「自己的」那段
     if (!cmpOn()) {
-      if (state.cmpWasOn && $('note').value === (state.cmpLast || '')) { const n1 = $n('cmpNote1'); $('note').value = String(n1.value || ''); n1.value = ''; state.cmpLast = ''; }
+      if (state.cmpWasOn && $('note').value === (state.cmpLast || '')) cmpLeave();
       state.cmpWasOn = false;
       return;
-    } // 離開三組：「自己的」那段放回一般打字欄（來回切不會重複、不會不見）
+    }
+    cmpBack();
     const cur = String($('note').value || '');
     if (cur.trim() && cur !== (state.cmpLast || '')) { const n1 = $n('cmpNote1'); n1.value = n1.value ? n1.value + '\n' + cur : cur; }
     state.cmpWasOn = true;
@@ -4336,6 +4503,7 @@
     state.photoGroup = '';
     state.cmpLast = '';
     state.cmpWasOn = false;
+    if (state.cmpLeft) state.cmpLeft = null;
   }
   function bindCmp() {
     const box = $n('cmpBox'); if (!box || !box.querySelectorAll) return;
@@ -4433,6 +4601,13 @@
     refreshSave();
   }
   /** 錄音：要麥克風權限、建錄音器（啟動中先鎖住儲存鈕，不管怎麼結束都恢復）；不開就回 null，開好回 { stream, rec, gen } */
+  /** 麥克風開不起來：被拒絕的照手機教怎麼打開；被別的程式佔用、沒有麥克風的照實說（用語音輸入那一套說法，不另寫一份；第30任，抓BUG第29輪 P8） */
+  function micHelp(error) {
+    const voice = typeof FarmVoice === 'object' && FarmVoice && FarmVoice._t;
+    if (!voice || typeof voice.errorText !== 'function') return '';
+    const busyOrNone = ['NotReadableError', 'NotFoundError', 'AbortError'].indexOf(error && error.name) >= 0;
+    return voice.errorText(busyOrNone ? 'audio-capture' : 'not-allowed', navigator.userAgent, typeof isStandalone === 'function' && isStandalone());
+  }
   async function recOpenMic() {
     state.recStarting = true;
     if (typeof refreshSave === 'function') refreshSave(); // R32 待確認 1（GPT）：錄音啟動中儲存鈕馬上停用
@@ -4440,7 +4615,7 @@
     const gen = state.formGen, view0 = state.view; // 0.5.24：也記下按錄音時在哪個畫面
     try {
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-      catch (e) { toast('沒有麥克風權限，請到瀏覽器設定允許麥克風／မိုက်ခရိုဖုန်း ခွင့်ပြုချက် ပေးပါ'); return null; }
+      catch (e) { toast(micHelp(e) || '沒有麥克風權限，請到瀏覽器設定允許麥克風／မိုက်ခရိုဖုန်း ခွင့်ပြုချက် မရှိပါ၊ Browser ဆက်တင်တွင် မိုက်ခရိုဖုန်း ခွင့်ပြုပေးပါ'); return null; }
       if (gen !== state.formGen) { stream.getTracks().forEach(t => t.stop()); return null; } // 等權限的途中已經換客戶、回首頁：不開
       // 0.5.24（第21任抓BUG）：等權限的途中登入失效跳到登入頁（表單沒換世代）→ 畫面已經不是按錄音時那頁，不開、把麥克風放掉
       if (state.view !== view0) { stream.getTracks().forEach(t => t.stop()); return null; }
@@ -4508,6 +4683,17 @@
     if (!box) return;
     box.querySelectorAll('.pcs').forEach(s => { const keep = s.value; s.innerHTML = priceCropOptions(); s.value = keep; if (s.value !== keep) s.value = ''; });
   }
+  /** 開 App 後第一次打卡，價格列比設定早畫出來，單位先寫了預設的 → 讀到設定就換成主管設的；業務自己改過的不動（第30任，抓BUG第32輪） */
+  function refreshPriceUnits() {
+    const box = document.getElementById('priceRows'), unit = state.options && state.options.priceUnit;
+    if (!box || !unit) return;
+    box.querySelectorAll('.price-row').forEach(row => {
+      const cell = row.querySelector('.pu');
+      if (!cell.unitByApp) return;
+      cell.value = unit;
+      row.querySelector('.punit').textContent = wordMy(unit);
+    });
+  }
   /** 價格列的 ×：有填作物、品種或價格才問，空白的直接刪（單位是自動帶的，不算有填） */
   function priceRowDelOk(row) {
     const typed = ['.pc', '.pv', '.pp'].map(q => row.querySelector(q).value.trim()).filter(Boolean);
@@ -4527,9 +4713,10 @@
       <input type="text" class="pu" maxlength="30"><span class="my punit"></span>
       <button type="button" class="del" aria-label="刪掉這筆價格 ဤဈေးနှုန်းကို ဖျက်မည်">×</button>`;
     div.querySelector('.pu').value = (p && p.unit) || unit;
+    div.querySelector('.pu').unitByApp = !(p && p.unit);
     // 單位那格存的是中文（試算表用），緬文寫在下面；業務改成別的單位就不寫
     const showUnitMy = () => { div.querySelector('.punit').textContent = wordMy(div.querySelector('.pu').value); };
-    div.querySelector('.pu').addEventListener('input', showUnitMy);
+    div.querySelector('.pu').addEventListener('input', () => { div.querySelector('.pu').unitByApp = false; showUnitMy(); });
     showUnitMy();
     const pcs = div.querySelector('.pcs'), pc = div.querySelector('.pc');
     pcs.addEventListener('change', () => { // 0.4.89：選作物 → .pc 存中文名（藏著）；選「其他」→ .pc 變成文字框自己打
@@ -4898,7 +5085,7 @@
       closing: collectClosing(),
       plantFailure: plantFailOn() || closePlantFailOn() ? collectFailure() : null, // 一般拜訪的種植失敗；農民結案勾（試作失敗時自動帶同一份）
       noMeet: collectNoMeet(), // 沒見到農民／農民拒絕 → 下次再訪
-      text: noMeetOn() ? '' : [$('note').value.trim(), typeof stageWhyText === 'function' ? stageWhyText() : ''].filter(Boolean).join('\n'), // 0.5.26 沒選階段的原因接在後面
+      text: noMeetOn() ? '' : [cmpNumbered($('note').value.trim()), typeof stageWhyText === 'function' ? stageWhyText() : ''].filter(Boolean).join('\n'), // 0.5.26 沒選階段的原因接在後面
       stage: noMeetOn() ? '' : visitStage(), // 0.4.78 生長階段（結案＝採收）
       prices: collectPrices(),
       trial: noMeetOn() ? null : collectTrial(trialTempId),
@@ -5003,6 +5190,19 @@
       : '這張表單是「' + o.account + '」開始填的，現在登入的是「' + c.account + '」，這次沒有存（表單留著）；請用 ' + o.account + ' 登入再按儲存／ဤဖောင်ကို ' + o.account + ' က စဖြည့်ခဲ့သည်၊ ယခု ဝင်ထားသူ မတူ၍ မသိမ်းရသေးပါ (ဖောင် ကျန်နေမည်)၊ '
         + o.account + ' ဖြင့် ဝင်ပြီး သိမ်းပါ');
   }
+  /**
+   * 位置是 10 分鐘以前抓的、現在又補抓不到 → 當成沒有定位，不拿舊位置充數。
+   * 例：在辦公室打開新增農民、開車 30 分鐘到田裡才儲存，抓不到新位置時原本會把辦公室記成這位農民的田（第30任，抓BUG第29輪 P9）
+   */
+  function dropOldGps() {
+    const caughtAt = Math.max(Number(state.gpsAt) || 0, Number(state.gpsRoughAt) || 0); // 剛才抓到的粗略位置也算新的，不要一起丟掉（第30任，抓BUG第30輪）
+    if (!state.gps || Date.now() - caughtAt <= GPS_FRESH_MS * 5) return;
+    state.gps = null;
+    state.gpsAt = 0;
+    state.gpsAmbig = false;
+    state.gpsRef = null;
+    if (typeof fillGpsBox === 'function') fillGpsBox();
+  }
   /** ③ 0.5.20 E2：沒有位置，或位置是 2 分鐘以前抓的 → 再抓一次（抓不到就沿用原本的）；moved＝按儲存後換了畫面或客戶 */
   async function saveRelocate(moved) {
     if (!state.saving) toast('再抓一次位置… တည်နေရာ ပြန်ရှာနေ'); // 存檔時按鈕下面已經寫了，再跳會排隊到回首頁才冒出來
@@ -5017,6 +5217,7 @@
     try {
       await Promise.race([locate({ keep: true }), new Promise(r => setTimeout(r, 15000))]);
       if (state.gpsAmbig && !moved()) await Promise.race([locate({ keep: true }), new Promise(r => setTimeout(r, 10000))]); // 0520R4 I7：粗略、看不出有沒有移動 → 再給一次機會（只多抓一次）
+      dropOldGps();
     } finally { saveNote.step = ''; }
   }
   /** ③ 結束試作、農民結案送出前的重新判斷；這次不存（已跳提示）回 true */
@@ -5136,7 +5337,7 @@
   }
   /** 0.4.87 中6：離開打卡畫面時，補做先前延後的「登入失效」（金鑰還是同一把才做）；0.4.91 也讀手機裡記的（重新整理過也接得上） */
   async function loginLostCheck() {
-    if (state.lockedOut) { const m = state.lockedOut; state.lockedOut = null; showLogin(m); return true; } // 第25任 審查①：解鎖鎖死時正在填表單（金鑰已經清掉），離開打卡畫面就回登入頁
+    if (state.lockedOut) { const m = state.lockedOut; lockForm(null); showLogin(m); return true; } // 第25任 審查①：解鎖鎖死時正在填表單（金鑰已經清掉），離開打卡畫面就回登入頁
     const L = state.loginLost || (await Store.getMeta('loginLost'));
     if (!L) return false;
     state.loginLost = null; await Store.setMeta('loginLost', null);
@@ -5416,7 +5617,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261215-121105'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261216-101750'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
@@ -5447,6 +5648,12 @@
     // 抓BUG第28輪 手機C2：手機資料庫打不開（空間滿、瀏覽器擋網站資料、無痕視窗）時，原本開機中途停住、整頁空白
     //   第二批提交前審查：已經讀到登入設定（startApp 記 state.bootCfgRead）之後才出的錯（例如首頁某一塊畫不出來）不是資料庫打不開，照原本往外丟、留在首頁
     try { await startApp(); } catch (e) { if (state.bootCfgRead) throw e; showLogin('手機資料庫打不開（可能是手機空間滿了、瀏覽器擋住網站資料，或用了無痕視窗），請清出空間或改用一般視窗後重新整理／ဖုန်းထဲရှိ ဒေတာသိမ်းဆည်းရာကို ဖွင့်၍မရပါ (ဖုန်းသိုလှောင်မှု ပြည့်နေခြင်း၊ Browser က ဝဘ်ဆိုက် ဒေတာကို ပိတ်ထားခြင်း သို့မဟုတ် Incognito သီးသန့်ဝင်းဒိုး သုံးနေခြင်းကြောင့် ဖြစ်နိုင်ပါသည်)၊ ဖုန်းထဲ နေရာရှင်းပါ သို့မဟုတ် ပုံမှန်ဝင်းဒိုး ပြောင်းသုံးပြီး ပြန်လည်ဖော်ပြပါ'); }
+  }
+  /** 以前登入時記下的名字後面多空白：後台現在都去掉了，手機不跟著去，「我負責的客戶」會整個空白（第30任，抓BUG第30輪） */
+  async function tidyMyName(cfg) {
+    if (typeof cfg.name !== 'string' || cfg.name === cfg.name.trim()) return;
+    cfg.name = cfg.name.trim();
+    await Store.setMeta('config', Object.assign({}, cfg));
   }
   /** 加到主畫面的說明（iPhone、Android） */
   function showInstallTips() {
@@ -5603,10 +5810,12 @@
     const has = new Set([...sel.options].map(o => o.value)); // 第27任：「＋ 新增」按鈕已拿掉（新增從選單選）
     const q = inp.value.trim().toLowerCase();
     if (!q) { hits.hidden = true; hits.innerHTML = ''; return; }
-    const list = (state.farmerPick || []).filter(f => has.has(f.id) && f.key.indexOf(q) >= 0).slice(0, 30);
+    const found = (state.farmerPick || []).filter(f => has.has(f.id) && f.key.indexOf(q) >= 0), list = found.slice(0, 30), more = found.length - list.length;
     hits.hidden = false;
     hits.innerHTML = list.length ? list.map(f => `<li><button type="button" data-fid="${esc(f.id)}">${esc(f.name)}<span class="sub">${esc(f.sub)}</span></button></li>`).join('')
       : '<li class="none">找不到「' + esc(inp.value.trim()) + '」<span class="my">ရှာမတွေ့ပါ 「' + esc(inp.value.trim()) + '」</span></li>'; // 第27任：「＋ 新增」按鈕拿掉，不再提示按它
+    // 沒講還有別人的話，業務會以為名單裡沒有他、再新增一位（第30任，抓BUG第30輪）
+    if (more > 0) hits.innerHTML += `<li class="none">還有 ${more} 位符合，請再多打幾個字<span class="my">ကိုက်ညီသူ နောက်ထပ် ${more} ဦး ရှိသေးသည်၊ စာလုံး ထပ်ဖြည့်ရိုက်ပါ</span></li>`;
   }
   function bindFarmerPick() {
     const sel = document.getElementById('farmer'), inp = document.getElementById('farmerSearch'), hits = document.getElementById('farmerHits');
@@ -5630,6 +5839,22 @@
       + `"><b>${esc(x.name || x.cid)}</b>（${esc(String(x.date || '').slice(5))} 送出 ပို့သည်${x.by ? '，' + esc(x.by) + ' 退回 ပယ်ချ' : ''}）<span class="sub">原因 အကြောင်းရင်း：${x.reason ? biHtml(x.reason, rejectMy(x.reason)) : '主管沒有寫原因 မန်နေဂျာ အကြောင်းရင်း မရေးထားပါ'}</span></button>`).join('');
     box.querySelectorAll('[data-rej]').forEach(b => b.addEventListener('click', () => openRejectedClose(list[Number(b.dataset.rej)])));
   }
+  const FAIL_CELLS = { fWeather: 'weather', fTemp: 'temp', fFert: 'fert', fWater: 'water', fPest: 'pest', fPestNote: 'pestNote', fReason: 'reason' };
+  /** 退回的結案：上次選的對照結果、種植失敗和失敗紀錄也帶回來，不用整份重填（第30任，抓BUG第31輪） */
+  async function putRejectedOutcome(x) {
+    if (!x.trial && !x.plantFail) return;
+    await recheckCloseTrial(state.closeTrialFor !== String($('farmer').value)); // 等查完這位現在進行中的對照，結果欄才會出現
+    const sameTrial = !!x.trial && !!state.closeTrial && sameCloseTrial({ t: { id: x.trial.id } }, state.closeTrial);
+    if (sameTrial) $n('cTrialOutcome').value = x.trial.outcome;
+    if (x.plantFail && !(sameTrial && x.trial.outcome === '失敗')) $n('cPlantFail').checked = true; // 對照失敗時，種植失敗會自己跟著勾
+    syncClosePlantFail();
+    placeFailBox();
+    const failure = x.failure || {};
+    Object.keys(FAIL_CELLS).forEach(id => {
+      const cell = $(id), value = failure[FAIL_CELLS[id]];
+      if (value !== '' && value != null && !cell.value) cell.value = String(value);
+    });
+  }
   async function openRejectedClose(x) {
     if (!x) return;
     const all = await allKnownCustomers();
@@ -5648,6 +5873,9 @@
       put('cPhone', x.phone);
       put('cReason', x.closeReason);
       put('cProgress', x.progress);
+      put('cRegion', x.region);
+      putMeasure(x.measure);
+      await putRejectedOutcome(x);
     }
     refreshSave(); toast('已帶入上次填的內容，照主管說的改好再送：ယခင် ဖြည့်ထားသည်ကို ထည့်ပြီးပါပြီ၊ မန်နေဂျာ ပြောသည့်အတိုင်း ပြင်ပြီး ထပ်ပို့ပါ：' + (x.reason || '') + (rejectMy(x.reason) ? '／' + rejectMy(x.reason) : ''));
   }
@@ -5671,6 +5899,7 @@
   /** 拆自 bindHomeMenus ①：登入表單、密碼眼睛、登出、☰ 選單（點外面收起）、解鎖方式 */
   function bindLoginAndHeader() {
     $('loginForm').addEventListener('submit', onLogin);
+    $('acct').addEventListener('input', dropMustChange);
     // 第24任 第六批⑨：密碼欄的「👁 顯示」（按一下顯示、再按隱藏）
     document.querySelectorAll('.pweye').forEach(b => b.addEventListener('click', () => {
       const i = document.getElementById(b.dataset.for);
@@ -5876,7 +6105,17 @@
       toast(SAVING_WAIT_TEXT);
       return;
     }
-    if (sel.value === '__new' && !confirmNewFarmerKind(state.cat)) sel.value = state.farmerPicked || '';
+    if (state.lockedOut) { // 解鎖沒過：不能換客戶（見 lockForm）
+      sel.value = state.farmerVal || '';
+      clearFarmerSearch();
+      toast(state.lockedOut + DIRTY_LOCK_TIP);
+      return;
+    }
+    if (sel.value === '__new' && !confirmNewFarmerKind(state.cat)) {
+      sel.value = state.farmerPicked || '';
+      // 還是原本那位：不重跑換人的流程，不然已經選好的生長階段、原因、用量會被清掉（第30任，抓BUG第32輪）
+      if (sel.value === (state.farmerVal || '')) { clearFarmerSearch(); return; }
+    }
     state.farmerPicked = sel.value === '__new' ? state.farmerPicked : sel.value;
     onFarmerChange();
     clearFarmerSearch(); // 抓BUG第28輪 手機B2
@@ -5978,6 +6217,8 @@
       const sec = document.getElementById(b.dataset.jump); if (!sec) return;
       // 0.5.04「我負責的客戶」搬到執行任務：要跳的區塊在別的分頁就先切過去
       const pan = sec.closest ? sec.closest('.hpanel') : null; if (pan && pan.hidden && /^hp-/.test(pan.id)) setHomeTab(pan.id.slice(3));
+      const title = sec.querySelector('.foldhead');
+      if (title && sec.classList.contains('folded')) title.click(); // 收著只看得到標題，會以為沒有人（第30任，抓BUG第32輪）
       if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }));
     // 打卡畫面最下面「取消結案」：跟左上返回一樣，回首頁（還沒存的要先確認）
@@ -6014,12 +6255,21 @@
     setInterval(syncNow, 60 * 1000, { auto: true }); // 第25任 審查第三批：第三個參數會傳給 syncNow，標「自動」——有要上傳的照常傳；沒有的話抓最新資料至少隔 AUTO_PULL_MS
     window.addEventListener('offline', () => { $('syncState').textContent = '沒有網路，資料先存在手機裡／အင်တာနက် မရှိ၊ ဖုန်းထဲ သိမ်းထားသည်'; });
   }
+  /** 後台網址登入時記在手機裡。程式換了新網址的話，已經登入的手機也跟著換，不然會一直送到舊後台（第30任，抓BUG第31輪） */
+  async function useNewGasUrl(cfg) {
+    const url = FARM_CONFIG.gasUrl;
+    if (!url || !cfg.gasUrl || cfg.gasUrl === url) return;
+    cfg.gasUrl = url;
+    try { await Store.updateMeta('config', now => (now && now.deviceKey === cfg.deviceKey ? Object.assign({}, now, { gasUrl: url }) : now)); } catch (e) { noteErr('後台網址', e); }
+  }
   /** 開網頁：補記版本紀錄的帳號，已登入回首頁並上傳，沒登入顯示登入畫面 */
   async function startApp() {
     if (typeof tagOwner === 'function') await tagOwner(); // R24-1（抽函式跑的舊測試沒有它）：開網頁時先替 0.5.16 留下的版本紀錄補記帳號
     const cfg = await getConfig();
     state.bootCfgRead = true; // 抓BUG第28輪：讀得到手機資料庫了，之後出錯不是「資料庫打不開」（init 看這個）
     if (cfg && cfg.deviceKey) {
+      await useNewGasUrl(cfg);
+      await tidyMyName(cfg);
       // 0525R2（第22任，GPT 0525R1-1 高）：登入時清別人的快取失敗（登入設定已經是新的人、快取還是上一位的）→ 重開網頁不能直接進首頁。
       //   開網頁先再清一次「看得出是別人的」快取；還是清不掉就停在登入頁說手機存資料失敗
       if (typeof Store !== 'undefined' && Store.clearForeignCache) { // 抽函式跑的舊測試（init 行為紀錄）沒有 Store

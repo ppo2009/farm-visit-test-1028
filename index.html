@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261215-121105">
+<meta name="app-build" content="build-20261216-101750">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -50,7 +50,7 @@ textarea{min-height:96px;resize:vertical}
 .big.rec{border-style:solid;border-color:var(--chili);background:var(--chili-soft)}
 .big.busy{opacity:.6}
 .big.locked,.big:disabled{opacity:.4;pointer-events:none} /* 0.4.91 中3：存檔等定位時錄音、拍照、相簿暫停（拍照、相簿是 label，disabled 沒作用，要靠這個） */
-.big input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.big input{position:absolute;top:0;right:0;bottom:0;left:0;opacity:0;cursor:pointer;width:100%}
 .cats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cat{border:0;border-radius:16px;padding:18px 10px;min-height:96px;font-weight:900;font-size:1.15rem;cursor:pointer;background:var(--paddy);color:var(--surface);text-align:center}
 .cat .my{color:inherit;opacity:.85}
@@ -77,7 +77,7 @@ h2 .sub{display:block;font-weight:400;margin-top:2px} /* 區塊說明（中文�
 /* 0.5.26（第23任，客戶「打卡的地方可以結案、結案的地方也可以結案，看起來亂亂的」，董事長「拿掉統一結案」）：
    打卡頁試作／推廣的「填結果／結束」不再顯示，一律到「結案」分頁結束（結案會要求先填進行中那件的結果）。
    按鈕和判斷程式照舊（何時可以結束的規則沒變），只是看不到；原本「可以按結束」的時候，改顯示旁邊的提示 */
-#trialEndBtn{display:none!important}
+body[data-locked] #farmerInfo,body[data-locked] #progressBox,body[data-locked] #farmerSearch,body[data-locked] #farmerHits,body[data-locked] #quickFillBox,body[data-locked] #visitHistory,body[data-locked] #closeVisitHist{display:none!important}#trialEndBtn{display:none!important}
 /* 0.5.26 快速打卡清單：盤商、種子商的簽約標示 */
 .signtag{font-weight:700;display:inline-block;max-width:100%} /* 抓BUG第1輪（小助手1）：原本 white-space:nowrap，「沒簽約（主管退回簽約）」整串不換行，375 寬被撐到 415 → 放得下同一行、放不下整塊換下一行、還太長才在裡面換行 */.signtag.no{color:var(--chili)}.signtag.wait{color:#b26b00}.signtag.ok{color:var(--paddy)}
 #trialEndHint{display:none;margin:0}
@@ -222,11 +222,11 @@ li.go{cursor:pointer}
 .months .chip{min-height:44px}            /* 田裡用手指按：月份切換至少 44 點高（2026-11-12 逐頁檢查） */
 .growtl{list-style:none;padding:0;margin:4px 0 10px} .growtl>li{display:block;border-left:3px solid var(--line);padding:4px 0 6px 10px;margin:0 0 4px} .growtl>li.has{border-left-color:var(--paddy)} .growtl .gst{font-weight:700} .growtl .gent{margin:4px 0 0;overflow-wrap:anywhere} .growtl .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:4px 0} .growtl .pgrid .btn2.small,.growtl .pgrid img{width:100%;margin:0} /* 0.4.78 生長過程時間軸 */
 .growsplit{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 10px} .growsplit .gcol{min-width:0;border:2px solid var(--line);border-radius:10px;padding:6px 6px 0} .growsplit .gcol h4{margin:0 0 4px} .growsplit .gent{white-space:pre-line} .growsplit .pgrid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))} /* 第28任 對照農民生長過程左右兩欄：左公司內部、右對照組 */
-.hphoto{touch-action:manipulation;cursor:zoom-in} .bigphoto{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px} .bigphoto[hidden]{display:none} .bigphoto img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain} .bigphoto{overflow:auto} .growsplit .ptxt,.growsplit .gent{overflow-wrap:anywhere;min-width:0} .growsplit .pgrid .btn2{white-space:normal;min-width:0} .growsplit .pgrid>*{box-sizing:border-box;max-width:100%} /* 抓BUG第18輪 手機1、6：大圖不超過一個螢幕高、可捲；兩欄裡長字、照片按鈕在 360 寬不超出欄框 */ .bigphoto .bigbar{display:flex;gap:10px} .bigphoto .bigbar a,.bigphoto .bigbar button{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:0;border-radius:10px;background:#fff;color:#111;font-weight:700;text-decoration:none;cursor:pointer} /* 第28任 照片點兩下看大圖、另存檔案 */
+.hphoto{touch-action:manipulation;cursor:zoom-in} .bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px} .bigphoto[hidden]{display:none} .bigphoto img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain} .bigphoto{overflow:auto} .growsplit .ptxt,.growsplit .gent{overflow-wrap:anywhere;min-width:0} .growsplit .pgrid .btn2{white-space:normal;min-width:0} .growsplit .pgrid>*{box-sizing:border-box;max-width:100%} /* 抓BUG第18輪 手機1、6：大圖不超過一個螢幕高、可捲；兩欄裡長字、照片按鈕在 360 寬不超出欄框 */ .bigphoto .bigbar{display:flex;gap:10px} .bigphoto .bigbar a,.bigphoto .bigbar button{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:0;border-radius:10px;background:#fff;color:#111;font-weight:700;text-decoration:none;cursor:pointer} /* 第28任 照片點兩下看大圖、另存檔案 */
 .measure{margin:8px 0;border:1px solid var(--line);border-radius:10px;padding:6px 10px} .measure summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px} /* 0.4.77 採收量測 */
 .vclose{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0} .vclose .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:6px 0} .vclose .pgrid .btn2.small,.vclose .pgrid img{width:100%;margin:0} .mcard{list-style:none;padding:8px 10px;margin:6px 0;border:1px dashed var(--line);border-radius:8px;font-variant-numeric:tabular-nums} .mcard li{display:block;border:0;padding:1px 0;overflow-wrap:anywhere} /* 0.4.77 種植資料：結案照片格子＋量測卡 */
 .plbtns{display:flex;gap:8px;align-items:stretch;margin:6px 0} .plbtns #plWordBtn{flex:1;min-width:0;min-height:48px} .plbtns #plEditBtn{flex:0 0 auto;min-height:48px;padding:4px 12px} /* 0.4.77 種植資料：大按鈕 Word、小按鈕修改 */
-.hdracts{display:flex;flex-direction:column;gap:6px;align-items:stretch} #feedbackBtn{min-height:44px;padding:4px 12px;border:1px solid var(--paddy);border-radius:99px;background:var(--surface);color:var(--paddy);font:inherit;font-size:.9rem;font-weight:700;line-height:1.15;cursor:pointer;white-space:nowrap} #feedbackBtn .my{display:block;font-size:.7rem;font-weight:400;color:inherit;line-height:1.5} #feedbackBox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px} #feedbackBox[hidden]{display:none} #feedbackBox .fbcard{background:var(--bg);border-radius:14px;padding:16px;width:100%;max-width:480px;display:flex;flex-direction:column;gap:10px} /* 0.5.03 提供建議 */
+.hdracts{display:flex;flex-direction:column;gap:6px;align-items:stretch} #feedbackBtn{min-height:44px;padding:4px 12px;border:1px solid var(--paddy);border-radius:99px;background:var(--surface);color:var(--paddy);font:inherit;font-size:.9rem;font-weight:700;line-height:1.15;cursor:pointer;white-space:nowrap} #feedbackBtn .my{display:block;font-size:.7rem;font-weight:400;color:inherit;line-height:1.5} #feedbackBox{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px} #feedbackBox[hidden]{display:none} #feedbackBox .fbcard{background:var(--bg);border-radius:14px;padding:16px;width:100%;max-width:480px;display:flex;flex-direction:column;gap:10px} /* 0.5.03 提供建議 */
 #logoutBtn{min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:inherit;font:inherit;font-size:.9rem;font-weight:700;line-height:1.15;cursor:pointer;white-space:nowrap} #logoutBtn .my{display:block;font-size:.7rem;font-weight:400;color:inherit;line-height:1.5} /* 0.4.75 右上角看得清楚的登出鈕（按的範圍 44px） */
 .chip[aria-pressed="true"]{background:var(--paddy);color:var(--surface);border-color:var(--paddy)}
 li.plan>span:first-child{flex:1;min-width:0}
@@ -336,7 +336,7 @@ textarea#note{min-height:8.2em}
 #androidTip .tipfold[open] summary{margin-bottom:6px}
 #androidTipClose{flex:none;font-size:.8rem;min-height:32px;max-width:7.5em;text-align:right;line-height:1.3}
 /* 第24任 必改第四批：解鎖畫面、解鎖方式設定、九宮格（點 64px 以上，手指好按；touch-action:none 畫圖形時畫面不捲動） */
-.lockscreen{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto} .lockscreen[hidden]{display:none} #unlockSet{background:rgba(0,0,0,.45)} .lockcard{background:var(--bg);border-radius:14px;padding:16px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px;text-align:center} .lockcard .btn{min-height:48px} .patgrid{display:grid;grid-template-columns:repeat(3,64px);gap:22px;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;padding:8px 0} .patdot{width:64px;height:64px;border-radius:50%;border:3px solid var(--paddy);background:var(--surface);cursor:pointer} .patdot.on{background:var(--paddy)} .patok{grid-column:1/-1}
+.lockscreen{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto} .lockscreen[hidden]{display:none} #unlockSet{background:rgba(0,0,0,.45)} .lockcard{background:var(--bg);border-radius:14px;padding:16px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px;text-align:center} .lockcard .btn{min-height:48px} .patgrid{display:grid;grid-template-columns:repeat(3,64px);gap:22px;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;padding:8px 0} .patdot{width:64px;height:64px;border-radius:50%;border:3px solid var(--paddy);background:var(--surface);cursor:pointer} .patdot.on{background:var(--paddy)} .patok{grid-column:1/-1}
 /* 第24任 必改第五批：語音輸入（按鈕 44px；聽的時候紅底、明顯） */
 .voicebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0} .voicebtn{min-height:44px;padding:4px 14px;border:1px solid var(--paddy);border-radius:99px;background:var(--surface);color:var(--paddy);font:inherit;font-weight:700;cursor:pointer} .voicebtn .my{display:block;font-size:.75rem;font-weight:400} .voicebtn.on{background:#c0392b;border-color:#c0392b;color:#fff} .voicebtn.off{opacity:.45} .voicelang{min-height:44px} .voicestat{flex-basis:100%;margin:0;color:#c0392b;font-weight:700}
 /* 第24任 第六批①⑱（tomtom 360 寬實測：頂端佔半個螢幕）：頂端縮成一列（📱 加到主畫面圖示＋標題＋沒上傳提醒＋☰），上傳狀態、名字、提供建議、登出收進 ☰；五個分頁搬到畫面底部固定；加到主畫面的說明登入前不顯示、登入後預設收成 📱 */
@@ -569,7 +569,8 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       </div>
       <div class="row2">
         <div><label class="lab" for="plCode">代碼<span class="my">ကုဒ်</span></label><input type="text" id="plCode" maxlength="30"></div>
-        <div><label class="lab" for="plDate">種植日期<span class="my">စိုက်သည့်ရက်</span></label><input type="date" id="plDate"></div>
+        <div><label class="lab" for="plDate">種植日期<span class="my">စိုက်သည့်ရက်</span></label><input type="date" id="plDate" aria-describedby="plDateHint">
+          <p class="sub" id="plDateHint" style="margin:4px 0 10px">填播種那天，不是移栽那天<span class="my">မျိုးစေ့ချတဲ့နေ့ကို ထည့်ပါ၊ ပြောင်းစိုက်တဲ့နေ့ မဟုတ်ပါ</span></p></div>
       </div>
       <div class="row2">
         <div><label class="lab" for="plNow">目前種植面積<small class="unit"></small><span class="my">လက်ရှိ စိုက်ဧက</span></label><input type="number" id="plNow" min="0" step="any" inputmode="decimal"></div>
@@ -768,7 +769,8 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
           <div><label class="lab" for="pAreaNow">目前種植面積<small class="unit"></small><span class="my">လက်ရှိ စိုက်ဧက</span></label><input type="number" id="pAreaNow" min="0" step="0.1" inputmode="decimal"></div>
           <div><label class="lab" for="pAreaMax">可種植面積<small class="unit"></small><span class="my">စိုက်နိုင်သော ဧက</span></label><input type="number" id="pAreaMax" min="0" step="0.1" inputmode="decimal"></div>
         </div>
-        <div class="farmer-only"><label class="lab" for="pPlantDate">種植日期<span class="my">စိုက်သည့်ရက်</span></label><input type="date" id="pPlantDate"></div>
+        <div class="farmer-only"><label class="lab" for="pPlantDate">種植日期<span class="my">စိုက်သည့်ရက်</span></label><input type="date" id="pPlantDate" aria-describedby="pPlantDateHint">
+          <p class="sub" id="pPlantDateHint" style="margin:4px 0 0">填播種那天，不是移栽那天<span class="my">မျိုးစေ့ချတဲ့နေ့ကို ထည့်ပါ၊ ပြောင်းစိုက်တဲ့နေ့ မဟုတ်ပါ</span></p></div>
         <!-- 0.4.71 董事長：「使用肥料」改「其他」（資料照存在客戶清單「使用肥料」欄，不搬欄位） -->
         <div><label class="lab" for="pFert">其他<span class="my">အခြား</span></label><input type="text" id="pFert" maxlength="120"></div><!-- 一般／試作／推廣農民、盤商、種子商都有 -->
         </div></div>

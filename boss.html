@@ -196,7 +196,8 @@ footer.wrap{margin-top:24px}
   .bnav button span{font-size:1.25rem;line-height:1}
   .bnav button[aria-current="page"]{color:var(--paddy);border-top-color:var(--paddy);background:var(--paddy-soft)}
   .bnav .badge{position:absolute;top:4px;right:calc(50% - 26px);margin:0}
-  #app{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  /* 頁尾「網址打不開時改用這個」在 #app 外面，也要讓開底部導覽（第30任，抓BUG第30輪） */
+  #app:not([hidden])~footer.wrap{margin-top:0;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 }
 .segs{display:flex;gap:6px;margin:0 0 12px} .segs button{flex:1;min-height:44px;border:1.5px solid var(--paddy);background:var(--surface);color:var(--paddy);border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
 .segs button[aria-pressed="true"]{background:var(--paddy);color:var(--surface)}
@@ -230,7 +231,7 @@ footer.wrap{margin-top:24px}
 .teamlist .nm{flex:1;font-weight:700} .teamlist .nv{text-align:right;font-size:.9rem} .teamlist li.warn{background:var(--turmeric-soft)}
 .moremenu button span:first-child{flex:1;font-weight:700} .moremenu .badge{margin:0}
 /* 連續審核（全螢幕卡片） */
-.review{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:12px 16px 0;display:flex;flex-direction:column;gap:10px}
+.review{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40;background:var(--bg);overflow:auto;padding:12px 16px 0;display:flex;flex-direction:column;gap:10px}
 .rtop{display:flex;align-items:center;justify-content:space-between;gap:8px} .rtop .btn{min-height:44px;min-width:44px} .rtop span{display:flex;gap:6px}
 .rtop>.btn{flex:none;white-space:nowrap} .rtop>.btn .my,.rtop>b .my{display:block;margin-left:0} .rtop>b{flex:1;min-width:0} /* 第26任：加緬文後「回今天」不被擠到折字、標題拿剩下的寬度、緬文自己一行 */
 .rcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;max-width:760px;width:100%;margin:0 auto}
@@ -253,7 +254,7 @@ footer.wrap{margin-top:24px}
 .rejpanel{border:1.5px solid var(--chili);border-radius:12px;margin:10px 0 0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px} .rejpanel legend{font-weight:700;color:var(--chili)}
 .rjc{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:99px;cursor:pointer} .rjc input{width:20px;height:20px}
 .rejpanel textarea{width:100%;min-height:70px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px} .rejpanel .rbtns{flex-basis:100%}
-.bigphoto{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;cursor:zoom-out} .bigphoto img{max-width:100%;max-height:calc(100vh - 130px);object-fit:contain} .bigphoto .sub{color:#ddd} .bigphoto{overflow:auto} /* 抓BUG第18輪 主管4：圖片＋說明字＋「另存檔案」要擠得進一個螢幕高（矮螢幕原本按鈕被切掉） */
+.bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;cursor:zoom-out} .bigphoto img{max-width:100%;max-height:calc(100vh - 130px);object-fit:contain} .bigphoto .sub{color:#ddd} .bigphoto{overflow:auto} /* 抓BUG第18輪 主管4：圖片＋說明字＋「另存檔案」要擠得進一個螢幕高（矮螢幕原本按鈕被切掉） */
 .cmp2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0} .cmp2 .cmpcol{min-width:0;border:2px solid var(--line);border-radius:10px;padding:6px} .cmp2 .cmpcol h4{margin:0 0 4px} .cmp2 .pre{overflow-wrap:anywhere;margin:4px 0} .cmp2 .photos,.cmp2 .rphotos{min-width:0} /* 第28任 2026-11-22 對照農民拜訪左右兩欄（履歷、審核卡、最新拜訪卡片） */
 /* 最新拜訪卡片 */
 .vtools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px} .vtools .btn{min-height:44px} .vtools [aria-pressed="true"]{background:var(--chili-soft);color:var(--chili)}
@@ -278,7 +279,13 @@ input,select,textarea{font-size:16px}
 }
 @media (max-width:767px){#app>header{gap:2px;margin-bottom:8px} #app>header h1{font-size:1.05rem;line-height:1.3} #app>header h1 .my{display:inline;font-size:.7rem;margin-left:4px} #app>header>.sub{font-size:.8rem} #app>header .btn{min-height:40px;padding:4px 10px}} /* 第24任 第七批：手機頂端標題列縮小 */
 .vmore>summary.vsum{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:inherit;font-weight:400;min-height:40px;list-style:none} .vmore>summary.vsum::-webkit-details-marker{display:none} .vexp{color:var(--paddy);font-weight:700;font-size:.85rem}
-.vmore[open]>summary.vsum{-webkit-line-clamp:2} .vcards>li.vcard{padding:10px 12px}
+/* 拜訪卡片打開時摘要整段顯示，展開內容不再放第二次（第30任 2026-12-15 董事長「摘要出現兩次」）；收起時照舊 3 行、手機 2 行 */
+.vmore[open]>summary.vsum{display:block;-webkit-line-clamp:unset;overflow:visible} .vcards>li.vcard{padding:10px 12px}
+/* 打開後摘要整段看得到，結尾的「展開」也會露出來，主管以為還沒打開、再按一次反而收起來 → 打開時藏起來（第30任 2026-12-15 審查） */
+.vmore[open]>summary.vsum .vexp{display:none}
+/* 拜訪卡片沒有緬文整理時放的業務原文（第30任）；「看這位客戶的完整紀錄」的緬文自己一行，窄螢幕不把中文擠成直的 */
+.vorig{margin:6px 0 10px} .vorig>.pre{margin:4px 0;padding-left:8px;border-left:3px solid var(--line,#d9e3d3);line-height:1.7}
+.vorig a[data-go]{flex-wrap:wrap} .vorig a[data-go] .my{flex-basis:100%;margin-left:0}
 @media (max-width:767px){.vmore>summary.vsum{-webkit-line-clamp:2} .vcard .vh{font-size:.95rem;line-height:1.35} .vcard .vh .sub{font-size:.8rem} .vcard .flags{margin:4px 0} .vcards>li.vcard{margin-bottom:8px}}
 @media (max-width:767px){.vcard .vh{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;align-items:center} .vcard .vh>b{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto} .vcard .vh>.sub{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0} .vcard .vh .pill .my{display:none} .vcards>li.vcard{padding:8px 12px}} /* 標題一行（太長用…） */
 @media (max-width:767px){.vcards>li.vcard{margin-bottom:6px} .vmore>summary.vsum{line-height:1.45;font-size:.95rem} .vcard .flags .flag{padding:2px 8px;font-size:.8rem}}

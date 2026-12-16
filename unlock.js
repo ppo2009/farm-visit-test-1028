@@ -92,7 +92,7 @@
     } catch (e) { return false; }
   }
   /** 切到背景超過幾分鐘要鎖（minutes：後台設定，壞值用 10） */
-  const needLockAfterHidden = (hiddenAt, now, minutes) => { const m = Number(minutes) > 0 ? Number(minutes) : DEFAULT_MIN; return Number(hiddenAt) > 0 && now - Number(hiddenAt) >= m * 60000; };
+  const needLockAfterHidden = (hiddenAt, now, minutes) => { const m = Number(minutes) > 0 ? Number(minutes) : DEFAULT_MIN; const away = now - Number(hiddenAt); return Number(hiddenAt) > 0 && (away < 0 || away >= m * 60000); }; // 時鐘往回調（away 是負的）不知道離開多久：一樣要解鎖（第30任，抓BUG第30輪）
 
   /* ───── 畫面 ───── */
   let H = null, locked = false, lockKey = '';

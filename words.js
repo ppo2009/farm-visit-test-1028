@@ -97,6 +97,9 @@
     沒見到農民: 'မတွေ့',
     農民拒絕: 'ငြင်းဆို',
     '系統（客戶已結案）': 'စနစ် (ဖောက်သည် စာရင်းပိတ်ပြီး)',
+    '系統（客戶已改派）': 'စနစ် (ဖောက်သည်ကို အခြားဝန်ထမ်းထံ လွှဲပြီး)',
+    '系統（客戶已暫停）': 'စနစ် (ဖောက်သည် ခေတ္တရပ်ထားပြီး)',
+    '系統（回訪日已改）': 'စနစ် (နောက်တစ်ကြိမ် သွားမည့်ရက် ပြောင်းပြီး)',
     '系統（客戶已刪除）': 'စနစ် (ဖောက်သည် ဖျက်ပြီး)',
     '系統（量測提醒已改成太久沒去）': 'စနစ် (တိုင်းတာရန် သတိပေးချက်ကို မသွားတာကြာကြောင်း သတိပေးချက်အဖြစ် ပြောင်းပြီး)',
     待辦: 'လုပ်ရန်ကျန်',
@@ -373,12 +376,18 @@
   };
   /** 打字內容的一行；不是程式加的就回空字串 */
   const typedLineMy = line => matchLine(TYPED_SHAPES, line);
+  /** 一行打字內容裡，程式自己加的那一段在哪裡（字串位置 { start, end }；例：「【自己的】（照片 1）長得好」是 0～11），不是程式加的回 null。
+      放進網頁時緬文接在這一段後面；主管頁切原文時不能切在這一段中間，切一半就認不出來、印不出緬文（第30任，審查員 R3） */
+  const typedHeadOf = line => {
+    const found = TYPED_SHAPES.map(([shape]) => shape.exec(line)).find(Boolean);
+    return found ? { start: found.index, end: found.index + found[0].length } : null;
+  };
 
   /** 放進網頁用：業務打的字原樣印；程式自己加的標題，緬文緊跟在標題後面：「【自己的】（照片 1）〈標題的緬文〉長得好」 */
   const typedHtml = value => textOf(value).split('\n').map(line => {
     const my = typedLineMy(line);
     if (!my) return escapeHtml(line);
-    const found = TYPED_SHAPES.map(([shape]) => shape.exec(line)).find(Boolean), end = found ? found.index + found[0].length : line.length;
+    const head = typedHeadOf(line), end = head ? head.end : line.length;
     return escapeHtml(line.slice(0, end)) + '<span class="my myin">' + escapeHtml(my) + '</span>' + (end < line.length ? ' ' + escapeHtml(line.slice(end)) : '');
   }).join('\n');
 
@@ -439,5 +448,6 @@
     return wordMy(metric) + (cat ? '（' + wordOr(cat === '農戶' && metric !== '拜訪次數' ? '農民' : cat) + '）' : '');
   }
 
-  root.FarmWords = { wordMy, wordBi, wordHtml, biHtml, typedHtml, hasMy, taskMy, checkMy, closingMy, plantFailMy, noMeetMy, pricesMy, typedLineMy, errorMy, statsMy, rejectMy, queueLabelMy, goalMy };
+  root.FarmWords = { wordMy, wordBi, wordHtml, biHtml, typedHtml, hasMy, taskMy, checkMy, closingMy, plantFailMy, noMeetMy, pricesMy, typedLineMy,
+    typedHeadOf, errorMy, statsMy, rejectMy, queueLabelMy, goalMy };
 })(typeof self !== 'undefined' ? self : this);
