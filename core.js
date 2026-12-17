@@ -603,6 +603,8 @@
   async function pruneLocalCustomers() {
     return Store.pruneByPending('localCustomers', (l, pending, ex) => {
       if (ex.srvOld === true) return true; // R21-05：最近連到的是舊後台 → 不清
+      // 下一季用的是原本的編號：後台的客戶名單有他＝已經開始了；帶著下一季的拜訪都傳完（或被拒）了名單還沒有他＝後台沒有開始，也不留
+      if (l.nextSeason) return !(ex.farmers || []).some(f => f && f.id === l.id) && pending.some(v => v.farmerId === l.id && v.nextSeason);
       const srvTmp = new Set((ex.farmers || []).map(f => f && f.tempId).filter(Boolean));
       if (srvTmp.has(l.id)) return false;
       if (pending.some(v => v.farmerId === l.id)) return true;
@@ -672,7 +674,7 @@
       const cur = (await Store.getMeta('askCursor')) || {}, id = x => String(x), lid = l => String(l.id);
       // R21-02（GPT）：客戶暫存清掉後，還有待上傳拜訪、試作記號用著這個臨時編號 → 照樣要問（後台才會回它對到的正式客戶），不然對照會不見
       const allVisits = Array.isArray(visitsIn) ? visitsIn : ((await Store.allVisits()) || []); // R22 待確認：上傳時傳進這輪已讀好的拜訪，不每筆都重讀全部
-      const cIds = new Set(lc.filter(l => l && l.id).map(l => String(l.id)));
+      const cIds = new Set(lc.filter(l => l && l.id && !l.nextSeason).map(l => String(l.id)));
       // 0526 H7（第21任）：被後台拒收的拜訪不會再送，不用為它問（原本 rejected 也算 → 暫存客戶清掉後每輪同步照樣問、永遠不停）
       allVisits.forEach(v => { if (v && v.status !== 'uploaded' && v.status !== 'rejected' && /^T_/.test(String(v.farmerId || ''))) cIds.add(String(v.farmerId)); });
       lt.forEach(l => { if (l && /^T_/.test(String(l.cid || ''))) cIds.add(String(l.cid)); });
@@ -744,7 +746,7 @@
     }
   }
   /** 0.5.33 P1：標已上傳要用的欄位（不留照片錄音內容，只留張數） */
-  const markKeep = (data, media) => ({ data: { missingCustomer: data.missingCustomer, closingDropped: data.closingDropped, trialDropped: data.trialDropped }, media: { lost: media.lost || 0, audioLost: !!media.audioLost } });
+  const markKeep = (data, media) => ({ data: { missingCustomer: data.missingCustomer, closingDropped: data.closingDropped, trialDropped: data.trialDropped, ...(data.seasonDropped ? { seasonDropped: data.seasonDropped } : {}) }, media: { lost: media.lost || 0, audioLost: !!media.audioLost } });
   /**
    * 0.4.87 中1（第11任驗收改）：照片、錄音逐張讀；讀不到跟網路錯誤分開（原本當成沒網路整輪停住，後面全部卡住、也不能登出）：
    * ① 讀不到 → 這筆記讀檔失敗次數、照一般失敗排 nextTry，回 null（先送後面的筆；IndexedDB 讀 Blob 有時只是一時失敗）
@@ -783,6 +785,7 @@
         deviceTime: v.deviceTime, clockOffset: v.clockOffset || 0,
         photoRule: v.photoRule ? 1 : 0, // 第28任：存的時候照片必填已生效（後台一律檢查照片）
         lat: v.lat, lng: v.lng, accuracy: v.accuracy,
+        ...(v.nextSeason ? { nextSeason: v.nextSeason, seasonNo: v.seasonNo || 0 } : {}), // 農民開始下一季、是第幾季（第30任）
         mediaLost // 0.4.87 中1：讀不到沒傳的照片張數、錄音（後台不認也不會壞；沒有就是 null）
       },
       photos: media.photos,
@@ -809,6 +812,7 @@
       if (data.closingDropped) x.closingDropped = String(data.closingDropped).slice(0, 500);
       // 0.5.19 B1：後台說試作開始／結束沒收（不是負責業務、試作編號對不上）→ 記下原因，清單那一筆標出來
       if (data.trialDropped) x.trialDropped = String(data.trialDropped).slice(0, 500);
+      if (data.seasonDropped) x.seasonDropped = String(data.seasonDropped).slice(0, 500); // 下一季沒有開始的原因
       delete x.nextTry;
       return x;
     });

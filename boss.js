@@ -8,7 +8,7 @@
   const {
     wordMy = noMy, wordBi = asIs, wordHtml = asHtml, biHtml = asHtml, typedHtml = asHtml, hasMy = noMy,
     taskMy = noMy, checkMy = noMy, closingMy = noMy, plantFailMy = noMy, noMeetMy = noMy, pricesMy = noMy,
-    errorMy = noMy, statsMy = noMy, goalMy = noMy, typedHeadOf = () => null
+    errorMy = noMy, statsMy = noMy, goalMy = noMy, harvestOverMy = noMy, typedHeadOf = () => null
   } = typeof FarmWords === 'undefined' ? {} : FarmWords;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   /* 0.5.15 董事長「作物都要改成英文跟緬甸文」（0.5.13 只改了業務手機）：主管網頁客戶的作物也顯示「English／緬文」；對照表跟 app.js 同一份，試算表存的值照舊是中文 */
@@ -338,6 +338,8 @@
     const key = buttonKey(btn), work = { text, painted: [] };
     busyWork.set(key, work);
     paintBusy(btn, work);
+    // 後台要再問一次才刪的：第二次送出時畫面可能已經重畫，按下去那顆不在了 → 現在畫面上的那一顆也要停用，不然會再按一次
+    if (btn.isConnected === false) repaintBusy();
     try { return await run(); } finally {
       if (busyWork.get(key) === work) busyWork.delete(key);
       unpaintBusy(work);
@@ -832,11 +834,52 @@
   /** 作物能不能改生長天數：手機自己加的「其他」不在試算表選單分頁，後台一定存不起來（抓BUG第28輪 主管B8）。還沒設天數的作物照樣能改 */
   const cropInMenu = crop => String(crop || '').trim() !== '其他';
   const cropDaysOf = crop => { const n = Number(((state.data && state.data.cropDays) || {})[String(crop || '').trim()]); return n > 0 ? n : 0; };
+  /* 採收到哪裡了（第30任，董事長 2026-12-16「先改第二批」）：番茄一採就是兩個月，第一次採收那天過了不代表該結案。
+     採收期＝從第一次採收起大約可以採幾天，在客戶履歷「✎ 改」，沒填當 0 天。
+     例：番茄 75 天採收、採收期 60 天 → 第 76～135 天「採收中」，第 136 天起「採收期已過 1 天，請結案」。
+     手機 app.js、後台 harvestRows_ 是同一套（test-採收期三邊_第30任 拿同一張表比） */
+  const pickDaysMap = () => (state.data && state.data.pickDays) || {};
+  const pickDaysOf = crop => Number(pickDaysMap()[String(crop || '').trim()]) || 0;
+  /** pastDays＝過了採收日幾天（當天 0、還沒到是負的）。phase：'' 還沒採收、pick 採收中、over 採收期已過；over＝過了幾天 */
+  function harvestPhase(pastDays, pickDays) {
+    if (!(pastDays > 0)) return { phase: '', over: 0 };
+    const over = pastDays - pickDays;
+    return over > 0 ? { phase: 'over', over } : { phase: 'pick', over: 0 };
+  }
+  /** 這位農民今天採收到哪裡。已結案、暫停、結案在等確認的不算：不用催他結案 */
+  function harvestNowOf(c) {
+    const days = growDayOf(c, state.data.today), total = cropDaysOf(c.crop);
+    if (days == null || !total || !isActive(c) || waitingClose(c)) return harvestPhase(0, 0);
+    return harvestPhase(days - total, pickDaysOf(c.crop));
+  }
+  const overText = days => `採收期已過 ${days} 天，請結案／${harvestOverMy(days)}`;
   const growDayOf = (c, date) => {
     const pd = String((c && c.plantDate) || '').slice(0, 10), d = String(date || '').slice(0, 10);
     if (!/^\d{4}-\d\d-\d\d$/.test(pd) || !/^\d{4}-\d\d-\d\d$/.test(d) || d < pd) return null;
     return Math.round((s2d(d) - s2d(pd)) / DAY);
   };
+  /* 農民種第二季以後（董事長 2026-12-16「先改第二批」，第30任）：編號不變，後台給每筆拜訪、對照「第幾季」，給客戶種完的各季（pastSeasons）。
+     只種過一季的都沒有這些欄，畫面跟以前一樣 */
+  const seasonBi = no => (no ? `第 ${no} 季／စိုက်ရာသီ ${no}` : '');
+  const seasonPill = no => (no ? `<span class="pill">第 ${no} 季<span class="my">စိုက်ရာသီ ${no}</span></span> ` : '');
+  const pastSeasonOf = (c, no) => ((c && c.pastSeasons) || []).find(s => s.no === no) || null;
+  /** 上一季的拜訪要照上一季的作物、種植日期算第幾天，不能拿這一季的 */
+  const custInSeason = (c, no) => pastSeasonOf(c, no) || c;
+  /** 履歷時間軸換季的地方加一條：「第 1 季：番茄・種植 5/1・結案 8/1」。list 由新到舊 */
+  function seasonHeadHtml(c, list, i) {
+    const no = list[i].season;
+    if (!no || (i && list[i - 1].season === no)) return '';
+    const past = pastSeasonOf(c, no), s = past || c;
+    const parts = [listCropBi(s.crop || ''), s.plantDate ? `種植日期／စိုက်သည့်ရက် ${s.plantDate}` : '', past ? (past.closeDate ? `結案／စာရင်းပိတ် ${past.closeDate}` : '') : '現在這一季／ယခုစိုက်ရာသီ'];
+    return `<div class="seasonhead">${seasonPill(no)}${parts.filter(Boolean).map(esc).join('・')}</div>`;
+  }
+  /** 還在種的人，種植日期改得比原本預計採收日還晚：多半是想開始種下一季，先問清楚（手機同一條：app.js askPlantDateMove） */
+  function askPlantDateMove(cid, sown) {
+    const c = custOf(cid), before = String(c.plantDate || '').slice(0, 10), total = cropDaysOf(c.crop);
+    if (!isActive(c) || !sown || !before || !total || daysBetween(before, sown) <= total) return true;
+    return confirm(`種植日期要從 ${before} 改成 ${sown}，比原本預計採收的日子還晚。\n\n只是更正打錯的日期，按「確定」。\n收成後又種新的一季，請按「取消」：要先結案，再請業務在手機「種植資料」按「開始下一季」。\n\n`
+      + `စိုက်သည့်ရက်ကို ${before} မှ ${sown} သို့ ပြောင်းမည်၊ ယခင် ခန့်မှန်း ရိတ်သိမ်းရက်ထက် နောက်ကျနေသည်။\nမှားရိုက်ထားသော ရက်ကို ပြင်ရုံသာဆိုလျှင် 「OK」 ကို နှိပ်ပါ။\nရိတ်သိမ်းပြီး နောက်စိုက်ရာသီ စိုက်ခြင်းဆိုလျှင် 「ပယ်ဖျက်」 ကို နှိပ်ပါ - အရင် စာရင်းပိတ်ပြီးမှ ဝန်ထမ်းအား ဖုန်း၏ 「စိုက်ပျိုးမှု အချက်အလက်」 တွင် 「နောက်စိုက်ရာသီ စတင်ရန်」 ကို နှိပ်ခိုင်းပါ။`);
+  }
   /* 第27任 2026-11-18 董事長「主管設定業務顏色，業務分顏色主管才看得清楚」：每位業務一個顏色（帳號頁選；沒選的自動從色票配，不跟別人重複）。
      名字前面加一個色點（名字照樣寫，不只靠顏色）；日曆行程、客戶分組、業務卡片也帶色點 */
   const STAFF_COLORS_DEF = ['#1f6fb4', '#d62728', '#2a9d3a', '#8e44ad', '#e67e22', '#0e9aa7', '#8c564b', '#d63384', '#556b2f', '#b8860b', '#34495e', '#c0392b'];
@@ -1011,6 +1054,7 @@
     const bar = id.indexOf('|'), field = id.slice(0, bar), target = id.slice(bar + 1);
     if (kind === 'text') return { action: 'visitTextFix', visitId: id, text: val };
     if (kind === 'cropDays') return { action: 'cropDaysFix', crop: id, days: val };
+    if (kind === 'pickDays') return { action: 'pickDaysFix', crop: id, days: val };
     if (kind === 'ctext') return { action: 'custTextFix', cid: target, field, value: val };
     if (kind === 'my') return { action: 'visitMyFix', visitId: target, field, text: val };
     return { action: 'custFix', cid: id, what: kind, value: val };
@@ -1079,7 +1123,7 @@
     (state.data.customers || []).forEach(c => { if (c.id === cid) c[field] = value; });
     if (field !== 'name') return;
     nameCount.of = null; // 改完可能變成同名（或不再同名），清單上的編號要重算
-    const copies = [].concat(state.data.visits || [], ...Object.values(state.hist || {}), state.data.tasks || [], state.data.trials || [], state.data.closings || [], state.data.harvestSoon || []);
+    const copies = [].concat(state.data.visits || [], ...Object.values(state.hist || {}), state.data.tasks || [], state.data.trials || [], state.data.closings || [], state.data.harvestSoon || [], state.data.harvestPick || []);
     copies.forEach(x => { if (x && x.cid === cid) x.name = value; });
   }
   /** 沒點名字、直接在預設顯示的那一位上存檔：先記住是他，不然存完排序變了，右邊會跳成別位（第30任，抓BUG第29輪） */
@@ -1099,7 +1143,8 @@
     const box = btn.parentNode || btn, inp = box.querySelector('[data-fixin]'), msg = box.querySelector('[data-fixmsg]');
     const val = clear ? '' : String(inp ? inp.value : '').trim();
     const isText = kind === 'text' || kind === 'ctext' || kind === 'my';
-    if (!clear && !val && kind !== 'cropDays') { if (msg) msg.textContent = fixMsg(isText ? '內容不能空白' : '請先選日期'); return; }
+    if (!clear && !val && kind !== 'cropDays' && kind !== 'pickDays') { if (msg) msg.textContent = fixMsg(isText ? '內容不能空白' : '請先選日期'); return; }
+    if (kind === 'plantDate' && !askPlantDateMove(id, val)) return;
     box.querySelectorAll('button').forEach(b => { b.disabled = true; }); if (msg) msg.textContent = fixMsg('存檔中…');
     const payload = fixRequestOf(kind, id, val);
     if (isText && inp) payload.was = String(inp.defaultValue); // 打開時看到的原文：別的主管先改過的話，後台會擋下來，不會整段蓋掉（第30任，抓BUG第30輪）
@@ -1111,9 +1156,10 @@
     else if (kind === 'my') { if (r.my) eachVisit(r.visitId, v => { v.my = r.my; }); }
     else if (kind === 'ctext') renameLocal(r.cid, r.field, r.value);
     else if (kind === 'cropDays') state.data.cropDays = r.cropDays || {};
+    else if (kind === 'pickDays') state.data.pickDays = r.pickDays || {};
     else (state.data.customers || []).forEach(c => { if (c.id === id) c[kind] = kind === 'nextDue' ? r.nextDue : r.plantDate; });
     // 抓BUG第5輪 主管組1：快採收清單跟著後台重算的換；主管組2：畫面資料改了 dataGen 加一（出發較早的重讀晚到時不採用、改重讀）
-    setData(Array.isArray(r.harvestSoon) ? { harvestSoon: r.harvestSoon } : {});
+    setData(Array.isArray(r.harvestSoon) ? { harvestSoon: r.harvestSoon, harvestPick: r.harvestPick || [] } : {});
     if ($('custDetail')) refreshCustDetail(key);
     // 抓BUG第6輪 主管組2：回訪日、種植日期改了，左邊客戶清單（逾期標籤、要注意的）和上方「今天」紅點也跟著重畫
     // 抓BUG第28輪 主管B2：跟搜尋框重畫清單同一套（bindCustList 接分組收合記錄＋bindGo、biDom 補「今天該回訪」等標籤的緬文）
@@ -1592,7 +1638,7 @@
   }
   /** 審核卡上的提醒標籤：客戶已結束、採收量測、分類、結案後還有拜訪（跟舊的待確認清單同一套字） */
   function closeTags(c) {
-    return (c.custEnded ? ' <span class="pill p-yel">客戶已經是「已結束」：確認＝維持結束，退回＝不記這筆結案（客戶仍是已結束）<span class="my">ဖောက်သည်သည် 「စာရင်းပိတ်ပြီး」 ဖြစ်နေသည် - အတည်ပြု＝ဆက်လက် စာရင်းပိတ်ထားမည်၊ ပယ်ချ＝ဤစာရင်းပိတ်မှု မမှတ်ယူပါ (ဖောက်သည်မှာ စာရင်းပိတ်ပြီး အတိုင်း ရှိမည်)</span></span>' : '')
+    return (c.custEnded && !c.pastSeason ? ' <span class="pill p-yel">客戶已經是「已結束」：確認＝維持結束，退回＝不記這筆結案（客戶仍是已結束）<span class="my">ဖောက်သည်သည် 「စာရင်းပိတ်ပြီး」 ဖြစ်နေသည် - အတည်ပြု＝ဆက်လက် စာရင်းပိတ်ထားမည်၊ ပယ်ချ＝ဤစာရင်းပိတ်မှု မမှတ်ယူပါ (ဖောက်သည်မှာ စာရင်းပိတ်ပြီး အတိုင်း ရှိမည်)</span></span>' : '')
       + (msum7(c.measure) ? ' <span class="pill p-grn">' + esc(msum7(c.measure)) + '</span>' : '')
       + (c.after && (c.after.visits || c.after.trials) ? ' <span class="pill p-red">結案之後還有 ' + (c.after.visits || 0) + ' 筆拜訪' + (c.after.trials ? '、' + c.after.trials + ' 件新開始的試作（確認後新試作不會跟著結束）' : '')
         + '，請先看客戶履歷再決定<span class="my">စာရင်းပိတ်ပြီးနောက် သွားရောက်မှု ' + (c.after.visits || 0) + ' ခု' + (c.after.trials ? '、အသစ်စတင်သော နှိုင်းယှဉ်မှု ' + c.after.trials + ' ခု (အတည်ပြုပြီးနောက် နှိုင်းယှဉ်မှုအသစ် လိုက်မပိတ်ပါ)' : '')
@@ -1648,10 +1694,10 @@
     // 第28任起盤商、種子商結案後不改已結束、照樣跟著業務 → 店家這兩句改說實際的後果（原本寫「改已結束、不能再拜訪」，主管可能因此退回正確的簽約；抓BUG第11輪 主管1）。
     //   原本的緬文那句是「要確認結案嗎？確認後這位客戶會結束」，對店家不對 → 店家改放譯稿 F12、F17 的緬文（最後空一行），農民照舊
     const stays = dealerAfterConfirm(c);
-    const farmerMy = '\n\nဤလယ်သမားကို စာရင်းပိတ်ရန် အတည်ပြုမလား။ အတည်ပြုပြီးပါက ပြန်သွားရန် သတိမပေးတော့ပါ၊ စာရင်းမပိတ်မီကတည်းက လုပ်ဆောင်နေဆဲ နှိုင်းယှဉ်မှုများလည်း ပြီးဆုံးသွားပါမည်။';
+    const farmerMy = c.pastSeason && c.custEnded ? `\n\nဤလယ်သမား၏ စိုက်ရာသီ ${c.season} ကို စာရင်းပိတ်ရန် အတည်ပြုမလား။ သူ နောက်ပိုင်း စိုက်ခဲ့သည့် စိုက်ရာသီကိုလည်း စာရင်းပိတ်ပြီးဖြစ်သည်၊ အတည်ပြုလျှင် စိုက်ရာသီ ${c.season} ၏ ရလဒ်ကိုသာ မှတ်တမ်းတင်မည်။` : c.pastSeason ? `\n\nဤလယ်သမား၏ စိုက်ရာသီ ${c.season} ကို စာရင်းပိတ်ရန် အတည်ပြုမလား။ နောက်စိုက်ရာသီကို စိုက်နေပြီ ဖြစ်သည်၊ အတည်ပြုပြီးနောက် ယခုစိုက်နေသည့် စိုက်ရာသီသည် ပုံမှန်အတိုင်း ဆက်ရှိမည်၊ ပြီးဆုံးသွားမည် မဟုတ်ပါ။` : '\n\nဤလယ်သမားကို စာရင်းပိတ်ရန် အတည်ပြုမလား။ အတည်ပြုပြီးပါက ပြန်သွားရန် သတိမပေးတော့ပါ၊ စာရင်းမပိတ်မီကတည်းက လုပ်ဆောင်နေဆဲ နှိုင်းယှဉ်မှုများလည်း ပြီးဆုံးသွားပါမည်။';
     const dealerMy = '\n\n' + (signed ? 'ဤဆိုင် စာချုပ်ချုပ်ပြီးကြောင်း အတည်ပြုပါသလား။' : 'ဤဆိုင်ကို စာရင်းပိတ်ရန် အတည်ပြုမလား (' + (resultMy(c) || String(c.result || '').slice(0, 40)) + ')။') + dealerAfterConfirmMy(c);
     return '【' + [c.name, c.staff, c.date].filter(Boolean).join('｜') + '】\n' + (signed ? '確認這家店已簽約？' + (c.reason ? '（' + String(c.reason).slice(0, 40) + '）' : '') + stays
-      : dealer ? '確認這家店結案（' + String(c.result).slice(0, 40) + '）？' + stays : '確認這位農民結案？確認後不再提醒回訪，結案前就在進行的試作也會結束。')
+      : dealer ? '確認這家店結案（' + String(c.result).slice(0, 40) + '）？' + stays : c.pastSeason ? (c.custEnded ? `確認這位農民第 ${c.season} 季結案？他後來種的那一季也已經結案，確認只記下第 ${c.season} 季的結果。` : `確認這位農民第 ${c.season} 季結案？他已經在種下一季，確認後現在這一季照常，不會結束。`) : '確認這位農民結案？確認後不再提醒回訪，結案前就在進行的試作也會結束。')
       + (miss.length ? '\n⚠ 這筆缺／ဤတစ်ခုတွင် လိုနေသည်：' + miss.join('、') : '') + (dealer ? dealerMy : farmerMy);
   }
   /** 第26任 清死程式：舊清單 renderClosings 的「沒升級提示」搬來審核卡（結案分頁沒有結果欄時，盤商洽談結案的資料全空，不要顯示成農民收成） */
@@ -1672,7 +1718,7 @@
     // 第28任 R1-04：一起帶原序號（nos，有缺號才有）
     const withNos = src => { const a = src.photos.slice(); a.nos = src.photoNos || null; return a; };
     if (v && v.photos && v.photos.length) return withNos(v);
-    const w = visitsOf(cid).find(x => x.photos && x.photos.length);
+    const w = visitsOf(cid).find(x => x.photos && x.photos.length && (!v || x.season === v.season)); // 種過兩季的：只找同一季的照片
     if (!w) return [];
     const others = withNos(w);
     others.from = String(w.time || '').slice(5, 10).replace('-', '/'); // 別次拜訪的照片：審核卡要寫是哪一天的
@@ -1707,8 +1753,8 @@
     const nosOf = close ? photos.nos : x.photoNos; // 第28任 R1-04：照片原序號（有缺號才有）
     const flags = v ? flagsOf(v) : [];
     const pos = `${close ? '待確認結案<span class="my">အတည်ပြုစောင့်ဆဲ စာရင်းပိတ်မှု</span>' : '可疑拜訪<span class="my">သံသယရှိဖွယ် သွားရောက်မှု</span>'} ${R.i + 1}／${items.length}`;
-    const head = close ? `<h2 class="rh">${esc(x.name || '客戶／ဖောက်သည် ' + (x.cid || '（沒有編號／နံပါတ် မရှိ）'))}・${wordHtml(cu.type || x.group || '')}${cu.crop ? '・' + esc(cropText(cu.crop)) : ''}`
-      + `</h2><p class="sub">${staffTag(x.staff, '業務未填／ဝန်ထမ်း မဖြည့်ရသေး')}・送出／ပို့ပြီး ${esc(x.date || '日期未填／ရက်စွဲ မဖြည့်ရသေး')}${isTestStaff(x.staff) ? ' <span class="pill">測試<span class="my">စမ်းသပ်</span></span>' : ''}</p>`
+    const head = close ? `<h2 class="rh">${esc(x.name || '客戶／ဖောက်သည် ' + (x.cid || '（沒有編號／နံပါတ် မရှိ）'))}・${wordHtml(cu.type || x.group || '')}${custInSeason(cu, x.season).crop ? '・' + esc(cropText(custInSeason(cu, x.season).crop)) : ''}`
+      + `${x.season ? '　' + seasonPill(x.season) : ''}</h2><p class="sub">${staffTag(x.staff, '業務未填／ဝန်ထမ်း မဖြည့်ရသေး')}・送出／ပို့ပြီး ${esc(x.date || '日期未填／ရက်စွဲ မဖြည့်ရသေး')}${isTestStaff(x.staff) ? ' <span class="pill">測試<span class="my">စမ်းသပ်</span></span>' : ''}</p>`
       : `<h2 class="rh">${wordHtml(x.cat || '')}・${esc(x.name)}</h2><p class="sub">${staffTag(x.staff)}・${esc(x.time)}</p>`;
     const cells = close ? `<div class="r4">
         <div><span class="sub">價格</span><b>${x.price === '' || x.price == null ? '—' : esc(nfmt(x.price)) + ' ' + wordHtml(x.priceUnit || '')}</b></div>
@@ -1736,6 +1782,8 @@
     // 第28任 抓BUG第11輪 主管3：店家簽約後照樣在業務清單，可能又送一次簽約 → 這家已經簽過的，審核卡提醒主管（新字待譯）
     // 第14輪 主管4：後台有帶 signedBefore（比這筆早的已確認簽約）就看它；舊後台才退回看「這家有沒有簽過」
     const againH = close && x.result === '已簽約' && signedEarlier(x) ? '<p class="rmiss">⚠ 這家店之前已經簽過約（主管確認過），這筆是再一次簽約<span class="my">ဤဆိုင်သည် ယခင်က စာချုပ်ချုပ်ပြီးဖြစ်သည်（မန်နေဂျာ အတည်ပြုပြီး）၊ ဤတစ်ခုသည် ထပ်မံ စာချုပ်ချုပ်ခြင်း ဖြစ်သည်</span></p>' : '';
+    // 上一季的結案還沒確認，農民已經開始種下一季：確認只算那一季
+    const pastH = close && x.pastSeason ? (x.custEnded ? `<p class="sub">這是第 ${x.season} 季的結案，農民後來種的那一季也已經結案；確認只記下第 ${x.season} 季的結果<span class="my">ဤသည်မှာ စိုက်ရာသီ ${x.season} ၏ စာရင်းပိတ်မှု ဖြစ်သည်၊ လယ်သမား နောက်ပိုင်း စိုက်ခဲ့သည့် စိုက်ရာသီကိုလည်း စာရင်းပိတ်ပြီးဖြစ်သည် - အတည်ပြုလျှင် စိုက်ရာသီ ${x.season} ၏ ရလဒ်ကိုသာ မှတ်တမ်းတင်မည်</span></p>` : `<p class="sub">這是第 ${x.season} 季的結案，農民已經在種下一季；確認後，現在這一季照常<span class="my">ဤသည်မှာ စိုက်ရာသီ ${x.season} ၏ စာရင်းပိတ်မှု ဖြစ်သည်၊ လယ်သမားသည် နောက်စိုက်ရာသီကို စိုက်နေပြီ ဖြစ်သည် - အတည်ပြုပြီးနောက် ယခုစိုက်နေသည့် စိုက်ရာသီသည် ပုံမှန်အတိုင်း ဆက်ရှိမည်</span></p>`) : '';
     const rej = R.rej === (close ? x.visitId : x.id) ? rejectPanel() : '';
     const sending = close && !!state.closeSending; // 送出途中不換張：換了，失敗的紅字會出現在別人的卡上，照著再按就按錯人（第29任，人性化 A4）
     // 結果寫在固定按鈕列裡、按鈕的正上方：原本在卡片最後面，卡片一長就被捲到看不到（第29任，人性化 A4）
@@ -1749,7 +1797,7 @@
     return `<div class="review" id="reviewCard"><div class="rtop"><button class="btn" type="button" data-rv="exit">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button><b>${pos}`
       + `</b><span><button class="btn" type="button" data-rv="prev" aria-label="上一筆／ယခင်တစ်ခု"${R.i && !sending ? '' : ' disabled'}>‹</button><button class="btn" type="button" data-rv="next" aria-label="下一筆／နောက်တစ်ခု"${R.i < items.length - 1 && !sending ? '' : ' disabled'}`
       + `>›</button></span></div>
-      <div class="rcard">${head}${cells}${ph}${fl}${sum}${againH}${missH}${goneH}<p class="sub"><a href="javascript:void 0" data-go="${esc(x.cid)}">看這位客戶的完整紀錄<span class="my">ဤဖောက်သည်၏ မှတ်တမ်း အပြည့်အစုံ ကြည့်ရန်</span></a></p>${rej}`
+      <div class="rcard">${head}${pastH}${cells}${ph}${fl}${sum}${againH}${missH}${goneH}<p class="sub"><a href="javascript:void 0" data-go="${esc(x.cid)}">看這位客戶的完整紀錄<span class="my">ဤဖောက်သည်၏ မှတ်တမ်း အပြည့်အစုံ ကြည့်ရန်</span></a></p>${rej}`
         + `</div>
       ${btns}</div>`;
   }
@@ -2200,17 +2248,30 @@
       st.textContent = state.showTest ? '隱藏測試資料／စမ်းသပ် ဒေတာ ဖျောက်ရန်' : '顯示測試資料／စမ်းသပ် ဒေတာ ပြရန်';
     }
   }
-  /** 0.4.82 董事長「蔬菜快採收前 10 天要提醒業務到現場、通知主管盯業務」：預計採收日（種植日期＋作物生長天數）0～10 天內，或已過還沒結案（紅字）。舊後台沒送就不顯示 */
+  /** 0.4.82 董事長「蔬菜快採收前 10 天要提醒業務到現場、通知主管盯業務」：預計採收日（種植日期＋作物生長天數）0～10 天內，或採收期已過還沒結案（紅字）。舊後台沒送就不顯示。
+      正在採收的（state.data.harvestPick）另外列在下面，不是紅字、不算進「需要你處理」的數字（第30任） */
   function renderHarvestSoon() {
     if (!Array.isArray(state.data.harvestSoon)) return '';
     const list = typeof hideTest === 'function' ? hideTest(state.data.harvestSoon) : state.data.harvestSoon; // 第25任 審查③：「需要你處理」的數字有排除測試帳號，點進來的清單也要排除（抽函式跑的舊測試沒有 hideTest）
-    const left = h => (h.overdue ? `<span class="pill p-red">已過 ${esc(-h.daysLeft)} 天還沒結案<span class="my">${esc(-h.daysLeft)} ရက် ကျော်လွန်ပြီး စာရင်းမပိတ်ရသေး</span></span>` : h.daysLeft === 0 ? '<span class="pill p-yel">今天採收<span class="my">ယနေ့ ရိတ်သိမ်း</span></span>' : `<span class="pill p-yel">剩 ${esc(h.daysLeft)}`
+    const overDays = h => (h.overDays == null ? harvestPhase(-h.daysLeft, pickDaysOf(h.crop)).over : h.overDays); // 舊後台沒送 overDays
+    const left = h => (h.overdue ? `<span class="pill p-red">採收期已過 ${esc(overDays(h))} 天，請結案<span class="my">${esc(harvestOverMy(overDays(h)))}</span></span>` : h.daysLeft === 0 ? '<span class="pill p-yel">今天採收<span class="my">ယနေ့ ရိတ်သိမ်း</span></span>' : `<span class="pill p-yel">剩 ${esc(h.daysLeft)}`
       + ` 天<span class="my">${esc(h.daysLeft)} ရက် ကျန်</span></span>`);
-    return `<section class="harvest"><h3><span class="pill p-yel">快採收待盯</span> <span class="sub">預計採收日前 10 天內，請業務到現場；紅色＝已過預計採收日還沒結案<span class="my">ခန့်မှန်း ရိတ်သိမ်းရက်မတိုင်မီ ၁၀ ရက်အတွင်း ဝန်ထမ်း ကွင်းဆင်းခိုင်းပါ၊ အနီရောင်＝ရိတ်သိမ်းရက်ကျော်ပြီး စာရင်းမပိတ်ရသေး</span></span></h3>
-      <ul class="list">${list.map(h => `<li${h.overdue ? ' class="hs-late"' : ''}>${staffTag(h.staff, '未指派／တာဝန် မပေးရသေး')}｜<b><a href="javascript:void 0" data-go="${esc(h.cid)}`
-        + `">${esc(h.name)}</a></b>（${esc(listCropBi(h.crop))}）${left(h)}<br>
+    return `<section class="harvest"><h3><span class="pill p-yel">快採收待盯</span> <span class="sub">預計採收日前 10 天內，請業務到現場；紅色＝採收期已過還沒結案<span class="my">ခန့်မှန်း ရိတ်သိမ်းရက်မတိုင်မီ ၁၀ ရက်အတွင်း ဝန်ထမ်း ကွင်းဆင်းခိုင်းပါ၊ အနီရောင်＝ရိတ်သိမ်းကာလကျော်ပြီး စာရင်းမပိတ်ရသေး</span></span></h3>
+      <ul class="list">${list.map(h => `<li${h.overdue ? ' class="hs-late"' : ''}>${harvestWhoHtml(h)}${left(h)}<br>
         <span class="sub">預計採收 ${esc(h.harvestDate)}（種植 ${esc(h.plantDate)}）｜最後拜訪 ${esc(h.lastVisit || '沒有')}<span class="my">ခန့်မှန်း ရိတ်သိမ်း ${esc(h.harvestDate)}`
-          + `（စိုက် ${esc(h.plantDate)}）｜နောက်ဆုံး သွားရောက်မှု ${esc(h.lastVisit || 'မရှိ')}</span></span></li>`).join('') || '<li class="empty">沒有</li>'}</ul></section>`;
+          + `（စိုက် ${esc(h.plantDate)}）｜နောက်ဆုံး သွားရောက်မှု ${esc(h.lastVisit || 'မရှိ')}</span></span></li>`).join('') || '<li class="empty">沒有</li>'}</ul>${harvestPickHtml()}</section>`;
+  }
+  /** 快採收、採收中名單每一列的開頭：業務｜農民（作物） */
+  function harvestWhoHtml(h) {
+    return `${staffTag(h.staff, '未指派／တာဝန် မပေးရသေး')}｜<b><a href="javascript:void 0" data-go="${esc(h.cid)}">${esc(h.name)}</a></b>（${esc(listCropBi(h.crop))}）`;
+  }
+  /** 正在採收的農民：只給主管看到哪一天為止，不用催。沒有人在採收就整段不出現 */
+  function harvestPickHtml() {
+    const list = hideTest(state.data.harvestPick || []);
+    if (!list.length) return '';
+    const row = h => `<li>${harvestWhoHtml(h)}<br><span class="sub">預計採收 ${esc(h.harvestDate)} ～ ${esc(h.harvestEnd)}<span class="my">ခန့်မှန်း ရိတ်သိမ်းကာလ ${esc(h.harvestDate)} ～ ${esc(h.harvestEnd)}</span></span></li>`;
+    return `<h3 class="longsub"><span class="pill">採收中（${list.length}）<span class="my">ရိတ်သိမ်းနေဆဲ (${list.length})</span></span> <span class="sub">還在採收，不用催結案<span class="my">ရိတ်သိမ်းနေဆဲဖြစ်၍ စာရင်းပိတ်ရန် မလိုသေးပါ</span></span></h3>
+      <ul class="list">${list.map(row).join('')}</ul>`;
   }
   function renderTodayLists() {
     const cs = active().filter(c => state.showTest || !isTestStaff(c.staff)); // 第25任 審查③：同「需要你處理」的逾期數字
@@ -2285,7 +2346,7 @@
     const quiet = quietText(c);
     if (quiet) return { cls: 'p-red', text: quiet, rank: 1.5 };
     const t = activeTrialOf(c.id);
-    if (t) { const g = growPhrase(c, d.today); return { cls: 'p-yel', text: trialPillText(t.cat || '試作', g), rank: 2 }; } // 第27任：第幾週改種植第幾天
+    if (t) return { cls: harvestNowOf(c).phase === 'over' ? 'p-red' : 'p-yel', text: trialPillText(t.cat || '試作', listGrowText(c)), rank: 2 }; // 第27任：第幾週改種植第幾天
     if (c.lastVisit && c.lastVisit >= addDays(d.today, -6)) return { cls: 'p-grn', text: `${md(c.lastVisit)} 拜訪／${md(c.lastVisit)} သွားရောက်မှု`, rank: 3 }; // 主管BUG(2號)#11：7 天＝今天往前 6 天（原本 -7 算了 8 天，跟「近 7 天拜訪次數」不一致）
     return null;
   }
@@ -2294,7 +2355,8 @@
      這裡只管「顯示」：排序和「要注意的」篩選看 listAttnOf（＝attnOf，再加上未簽約的店），
      例：20 天前拜訪的推廣農民多了天數標籤，但不會因此變成要注意（第28任）
      老闆 2026-11-20 晚「客戶只要有種植天數一律改為橘色」：帶了種植天數的標籤改用橘色（p-yel，跟試作／推廣進行中那顆同色）；
-     紅色（逾期、太久沒去）照舊紅色、不加天數 */
+     紅色（逾期、太久沒去）照舊紅色、不加天數。
+     採收期已過的一律紅色，「N 天沒拜訪」「逾期」後面也接「採收期已過 N 天，請結案」：兩件事都要做（第30任，董事長 2026-12-16） */
   function listPillOf(c) {
     const pill = plainListPill(c);
     if (!quietSoon(c)) return pill;
@@ -2310,7 +2372,10 @@
     if (dealer || c.status === '已結束' || c.status === '暫停') return attn; // 老闆 2026-11-20：暫停的不顯示
     const grow = listGrowText(c);
     if (!grow) return attn;
-    if (!attn) return { cls: 'p-yel', text: grow };
+    const isOver = harvestNowOf(c).phase === 'over';
+    if (!attn) return { cls: isOver ? 'p-red' : 'p-yel', text: grow };
+    if (attn.rank === 2) return attn; // 進行中的對照、推廣：天數已經寫在裡面
+    if (isOver) return { cls: 'p-red', text: wordBi(attn.text) + '・' + grow };
     if (attn.cls !== 'p-grn') return attn;
     return { cls: 'p-yel', text: attn.text + '・' + grow };
   }
@@ -2339,13 +2404,14 @@
     const word = '未簽約／စာချုပ် မချုပ်ရသေး';
     return { cls: 'p-red', text: attn ? word + '・' + wordBi(attn.text) : word };
   }
-  /* 清單標籤的種植天數。老闆 2026-11-20「換個寫法」：超過作物生長天數（例：種了 400 天、番茄 120 天）多半已經採收、
-     種植日期沒改成新的一季，寫「種植日期待更新（已過 280 天）」；沒超過照舊「種植第 N 天／T 天」 */
+  /* 清單標籤的種植天數：還在長「種植第 N 天／T 天」、採收中「種植第 N 天・採收中」、採收期也過了「採收期已過 N 天，請結案」。
+     原本過了採收日就寫「種植日期待更新」，主管看了會去改日期，其實是該結案（第30任，董事長 2026-12-16） */
   function listGrowText(c) {
-    const n = growDayOf(c, state.data.today), total = cropDaysOf(c.crop);
-    if (n == null) return '';
-    if (total && n > total) return `種植日期待更新（已過 ${n - total} 天）／စိုက်ရက် မွမ်းမံရန် လိုသည်（${n - total} ရက် ကျော်ပြီး）`; // 緬文照譯稿 F24
-    return growPhrase(c, state.data.today);
+    const now = harvestNowOf(c), today = state.data.today;
+    if (now.phase === 'over') return overText(now.over);
+    if (now.phase !== 'pick') return growPhrase(c, today);
+    const day = growDayOf(c, today);
+    return `種植第 ${day} 天・採收中／စိုက်ပျိုးချိန် ${day} ရက်မြောက်・${wordMy('採收中')}`;
   }
   /* 第28任 2026-11-21 董事長「主管 農戶拜訪總覽 客戶 這邊中文都要改成中文跟緬甸話並行，緬甸主管看不懂中文」：
      客戶清單每一列灰字（類型・作物・地區）改成中緬並行。緬文全部用主管頁原本就有的譯稿字（BI、對照農民 G6、其他 အခြား），不新寫緬文；
@@ -2677,6 +2743,14 @@
     const none = s.own.photos.length || s.cmp.photos.length ? '' : histPhotosHtml({ photos: [] });
     return `${none}<div class="cmp2">${col('公司內部<span class="my">ကုမ္ပဏီအတွင်းပိုင်း</span>', s.own)}${col('對照組<span class="my">နှိုင်းယှဉ်အုပ်စု</span>', s.cmp)}</div>`;
   }
+  /** 客戶履歷「採收期：60 天 ✎ 改」。生長天數還沒填就不列：沒有採收日，採收期算不出來 */
+  function pickDaysRowHtml(crop) {
+    const name = String(crop || '').trim();
+    if (!cropDaysOf(name) || !cropInMenu(name)) return '';
+    const days = name in pickDaysMap() ? pickDaysOf(name) : null;
+    const input = `<input type="text" inputmode="numeric" maxlength="5" data-fixin value="${days === null ? '' : days}" aria-label="採收期／ရိတ်သိမ်းကာလ" style="width:6em">`;
+    return `<span>採收期：${days === null ? '未設' : days + ' 天'}<span class="my">ရိတ်သိမ်းကာလ：${days === null ? 'မသတ်မှတ်ရသေး' : days + ' ရက်'}</span> ${fixBoxHtml('pickDays:' + name, '改（' + cropText(name) + '全部一起改）', input)}</span>`;
+  }
   function renderCustDetail(c) {
     const list = visitsOf(c.id), s = dueState(c);
     const dealer = c.type === '盤商' || c.type === '種子商';
@@ -2684,26 +2758,27 @@
     // 第28任 2026-11-20 老闆「主管要能改緬甸錯字」：名字、鎮、村、老闆、地址旁邊多一個「✎ 改」
     const kvFix = (k, val, field) => val !== '' && val != null ? `<span>${k}：<span data-nomyfix>${esc(val)}</span> ${ctextFixHtml(c, field)}</span>` : '';
     const signTag = dealer && c.signed === true ? ' <span class="pill p-grn">已簽約<span class="my">စာချုပ်ချုပ်ပြီး</span></span>' : ''; // 第28任 抓BUG第11輪 主管3：簽約後不再改已結束，另外標出來
-    return `<div class="card profile"><span><b data-nomyfix>${esc(c.name)}</b>（${esc(c.id)}・${esc(kindBi(c.kind || c.type || '農民'))}）${signTag} ${ctextFixHtml(c, 'name')}</span><span>${esc(regionBi(c.area || ''))}</span>${kvFix('鎮／မြို့နယ်', c.town, 'town')}`
+    return `<div class="card profile"><span><b data-nomyfix>${esc(c.name)}</b>（${esc(c.id)}・${esc(kindBi(c.kind || c.type || '農民'))}${c.season ? '・' + esc(seasonBi(c.season)) : ''}）${signTag} ${ctextFixHtml(c, 'name')}</span><span>${esc(regionBi(c.area || ''))}</span>${kvFix('鎮／မြို့နယ်', c.town, 'town')}`
       + `${kvFix('村／ကျေးရွာ', c.village, 'village') /* 0.4.75 董事長「農民改鎮跟村」：鄉改村、鎮放前面 */}${kv('電話／ဖုန်း', c.phone)}
         ${dealer ? kvFix('老闆／ဆိုင်ရှင်', c.owner, 'owner') + kvFix('地址／လိပ်စာ', c.address, 'address') + kv('作物／သီးနှံ', listCropBi(c.crop)) + kv('品牌（舊資料）／တံဆိပ်（ဒေတာဟောင်း）', c.brand) + kv('其他／အခြား', c.fertilizer) /* 0.4.73 董事長：盤商、種子商品牌改作物；舊的品牌資料有才顯示 */
           : kv('作物／သီးနှံ', listCropBi(c.crop)) + kv('品種／မျိုး', c.variety) + kv('代碼／ကုဒ်', c.varCode) + kv('目前種植面積／လက်ရှိ စိုက်ဧက', c.areaNow === '' || c.areaNow == null ? '' : c.areaNow + ' ' + wordBi(state.data.areaUnit || '英畝'))
             + kv('可種植面積／စိုက်နိုင်သော ဧက', c.areaMax === '' || c.areaMax == null ? '' : c.areaMax + ' ' + wordBi(state.data.areaUnit || '英畝')) /* 主管BUG#11 */ + `<span>種植日期／စိုက်သည့်ရက်：${esc(c.plantDate || '—')} ${plantDateFixHtml(c)}</span>` /* 第27任：主管改種植日期 */
             + (String(c.crop || '').trim() && cropInMenu(c.crop) ? `<span>生長天數：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' 天' : '未設'}<span class="my">ကြီးထွားရက်：${cropDaysOf(c.crop) ? cropDaysOf(c.crop) + ' ရက်' : 'မသတ်မှတ်ရသေး'}</span> ${fixBoxHtml('cropDays:' + String(c.crop).trim(), '改（' + cropText(c.crop) + '全部一起改）', `<input type="number" min="1" max="3650" step="1" data-fixin value="${cropDaysOf(c.crop) || ''}`
               + `" aria-label="生長天數／ကြီးထွားရက်" style="width:6em">`)}</span>` : '') /* 第27任：主管改作物生長天數 */
+            + pickDaysRowHtml(c.crop)
             + kv('其他／အခြား', c.fertilizer)
             + `<span>試作／နှိုင်းယှဉ်：${esc(c.trial || '—')}${c.start ? '（' + md(c.start) + ' 開始／စတင်）' : ''}</span>`}<span>負責／တာဝန်ခံ：${staffTag(c.staff, '—')}</span>
         <span>下次回訪／နောက်တစ်ကြိမ် သွားရန်：${c.nextDue ? md(c.nextDue) : '—'} ${s === 'late' ? '<span class="pill p-red">逾期</span>' : s === 'due' ? '<span class="pill p-yel">今天<span class="my">ယနေ့</span></span>' : s === 'stop' ? `<span class="pill">${wordHtml(c.status)}</span>` : ''}`
           + `${c.status !== '已結束' ? fixBoxHtml('nextDue:' + c.id, '設定回訪', `<input type="date" data-fixin value="${esc(c.nextDue || '')}" aria-label="下次回訪日／နောက်တစ်ကြိမ် သွားမည့်ရက်">`, !!c.nextDue) : '' /* 第27任：系統不再自動排回訪，由主管設 */}`
           + `</span>
         ${c.lat != null && c.lng != null ? `<a href="https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}" target="_blank" rel="noopener">田區導航 ↗</a>` : ''}</div>
-      ${(state.data.trials || []).filter(t => t.cid === c.id).map(t => `<div class="card" style="margin-bottom:10px"><b>${esc(trialCatBi(t.cat))} ${esc(t.id)}</b>：${esc(cropText(t.item || '—'))}`
+      ${(state.data.trials || []).filter(t => t.cid === c.id).map(t => `<div class="card" style="margin-bottom:10px">${seasonPill(t.season)}<b>${esc(trialCatBi(t.cat))} ${esc(t.id)}</b>：${esc(cropText(t.item || '—'))}`
         + `（${esc(t.start || '')} ～ ${esc(t.end || '進行中／လုပ်ဆောင်ဆဲ')}）
         <span class="pill ${t.status === '成功' ? 'p-grn' : t.status === '失敗' ? 'p-red' : 'p-yel'}">${esc(t.status)}</span>
         ${t.hasReport ? ` <button class="btn" type="button" data-report="${esc(t.id)}">⬇ 試作報告（Word）</button>` : ''}
         ${t.conclusion ? `<div class="sub pre" style="margin-top:6px">結論／နိဂုံး：${esc(t.conclusion)}</div>` : ''}</div>`).join('')}
-      <div class="timeline">${list.map(v => `<div class="entry">${catPill(v)}${v.stage ? '<span class="pill p-yel">' + wordHtml(v.stage) + '</span> ' : '' /* 0.4.78 生長階段 */}`
-        + `${!dealer && !v.closing && v.id ? stageFixHtml(v) : '' /* 第26任：主管改階段 */}<b>${esc(v.time)}</b>${!dealer && growDayText(c, String(v.time).slice(0, 10)) ? `　${growPhrase(c, String(v.time).slice(0, 10))}` : '' /* 第27任：試作第幾週改種植第幾天 */}`
+      <div class="timeline">${list.map((v, i) => `${seasonHeadHtml(c, list, i)}<div class="entry">${catPill(v)}${v.stage ? '<span class="pill p-yel">' + wordHtml(v.stage) + '</span> ' : '' /* 0.4.78 生長階段 */}`
+        + `${!dealer && !v.closing && v.id ? stageFixHtml(v) : '' /* 第26任：主管改階段 */}<b>${esc(v.time)}</b>${!dealer && growDayText(custInSeason(c, v.season), String(v.time).slice(0, 10)) ? `　${growPhrase(custInSeason(c, v.season), String(v.time).slice(0, 10))}` : '' /* 第27任：試作第幾週改種植第幾天 */}`
         + ` <span class="sub">${staffTag(v.staff)}</span>
         <div class="sub">${v.lat != null && v.lng != null ? `📍 <a href="${esc(v.nav)}" target="_blank" rel="noopener">${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}（導航／လမ်းညွှန်）</a>` : '📍 <span style="color:var(--chili)">無定位／တည်နေရာ မရှိ</span>'}`
           + `
@@ -3759,6 +3834,19 @@
     const people = op === 'staffPurge' ? list.staff : list.people;
     return admIdTitle(admFind(people, 'account', arg.account).name, arg.account);
   }
+  /** 刪掉這筆會不會連那一季一起取消：種過兩季、這筆是現在這一季唯一的拜訪（後台 cancelSeason_ 同一條）。會就回第幾季，不會回 0 */
+  function seasonGoneWith(vid) {
+    // 頁面先開著、業務後來才開始下一季：客戶資料還是舊的，拜訪清單是剛讀的，第幾季取大的那個
+    const a = admState(), all = a.hist[a.open] || [];
+    const no = Math.max(custOf(a.open).season || 0, ...all.map(v => v.season || 0));
+    const visits = all.filter(v => v.season === no);
+    return no > 1 && visits.length === 1 && visits[0].id === vid ? no : 0;
+  }
+  /** 那一季會一起取消的說明，回 [中文, 緬文] */
+  function seasonGoneText(season) {
+    return [`這是他第 ${season} 季唯一的一筆拜訪：刪掉以後第 ${season} 季會一起取消，回到第 ${season - 1} 季已結案的樣子；第 ${season} 季開始的對照、推廣也會拿掉。刪掉後不能還原，真的要種第 ${season} 季，請業務重新按「開始下一季」。`,
+      `ဤသည်မှာ ဤလယ်သမား၏ စိုက်ရာသီ ${season} တွင် တစ်ခုတည်းသော သွားရောက်မှု ဖြစ်သည်။ ဖျက်လျှင် စိုက်ရာသီ ${season} ကိုပါ ပယ်ဖျက်ပြီး စိုက်ရာသီ ${season - 1} စာရင်းပိတ်ထားသည့် အခြေအနေသို့ ပြန်သွားမည်၊ စိုက်ရာသီ ${season} တွင် စတင်ခဲ့သော နှိုင်းယှဉ်မှု၊ စံပြမှုများကိုလည်း ဖယ်ရှားမည်။ ဖျက်ပြီးလျှင် ပြန်ယူ၍ မရပါ၊ စိုက်ရာသီ ${season} တကယ် စိုက်မည်ဆိုလျှင် ဝန်ထမ်းအား 「နောက်စိုက်ရာသီ စတင်ရန်」 ကို ထပ်နှိပ်ခိုင်းပါ။`];
+  }
   /** 會一起不見的東西，回 [中文, 緬文]。後台刪客戶時把他還沒做的任務改成取消，還原客戶只還原客戶和拜訪（Code.gs adminCustDelete_、adminCustRestore_） */
   function admTargetMore(op, arg) {
     const a = admState();
@@ -3779,6 +3867,8 @@
       const zh = `他全部的拜訪會一起刪掉，不能還原（至少 ${gone.count + alone} 筆拜訪${before}）。`;
       return [zh, alone ? `သူ၏ သွားရောက်မှု အားလုံးကို တစ်ပါတည်း ဖျက်ပစ်မည်၊ ပြန်ယူ၍ မရပါ (အနည်းဆုံး သွားရောက်မှု ${gone.count + alone} ခု၊ ထိုအထဲမှ ${alone} ခုသည် ယခင်က သီးသန့် ဖျက်ထားခြင်း ဖြစ်သည်)။` : `သူ၏ သွားရောက်မှု အားလုံးကို တစ်ပါတည်း ဖျက်ပစ်မည်၊ ပြန်ယူ၍ မရပါ (အနည်းဆုံး သွားရောက်မှု ${gone.count + alone} ခု)။`];
     }
+    const season = op === 'visitDelete' ? seasonGoneWith(arg.vid) : 0;
+    if (season) return seasonGoneText(season);
     if (op === 'visitPurge') return ['只刪這 1 筆拜訪，刪掉不能還原。', 'ဤသွားရောက်မှု 1 ခုကိုသာ ဖျက်မည်၊ ဖျက်ပြီးလျှင် ပြန်ယူ၍ မရပါ။'];
     if (op === 'staffPurge') return ['只刪這 1 個帳號，刪掉不能還原。', 'ဤအကောင့် 1 ခုကိုသာ ဖျက်မည်၊ ဖျက်ပြီးလျှင် ပြန်ယူ၍ မရပါ။'];
     return ['', ''];
@@ -3791,11 +3881,13 @@
       else gone.mark = mark;
     });
   }
-  /** 這個動作要不要先問、問什麼；不用問回空字串 */
-  function admAskText(op, arg) {
+  /** 這個動作要不要先問、問什麼；不用問回空字串。heading：標題要寫的那一位，沒給就照現在打開的那一位 */
+  function admAskText(op, arg, heading) {
     if (!ADM_ASK[op] || !/Delete|Purge/.test(op)) return ADM_ASK[op] || '';
-    const title = admTargetTitle(op, arg), more = admTargetMore(op, arg);
-    const ask = ADM_ASK[op].split('\n\n'); // biText 中間空一行，拆回中文、緬文兩半
+    const seasonGone = op === 'visitDelete' ? arg.seasonOk || seasonGoneWith(arg.vid) : 0;
+    const title = heading || admTargetTitle(op, arg), more = seasonGone ? seasonGoneText(seasonGone) : admTargetMore(op, arg);
+    let ask = ADM_ASK[op].split('\n\n'); // biText 中間空一行，拆回中文、緬文兩半
+    if (seasonGone) ask = ask.map(half => half.replace(/（[^（）]*）\s*$/, '')); // 這種刪掉不能還原，後面那句「可以還原」拿掉
     const part = half => [title[half] && `【${title[half]}】`, more[half], ask[half]].filter(Boolean).join('\n');
     return biText(part(0), part(1));
   }
@@ -3820,14 +3912,24 @@
   async function runAdmin(btn) {
     const a = admState(), op = btn.dataset.admop;
     let arg = {}; try { arg = JSON.parse(btn.dataset.admarg || '{}'); } catch (e) { return; }
-    const ask = admAskText(op, arg);
+    // 按下去的時候就記住是誰：等後台的幾秒裡可能已經點開下一位，第二次問的視窗不能寫成別人
+    const heading = /Delete|Purge/.test(op) ? admTargetTitle(op, arg) : null;
+    const ask = admAskText(op, arg, heading);
     if (ask && !confirm(ask)) return;
+    if (op === 'visitDelete' && !arg.seasonOk) arg.seasonOk = seasonGoneWith(arg.vid) || undefined; // 剛才的確認視窗已經講過那一季會一起取消
     const input = btn.dataset.admval ? document.getElementById(btn.dataset.admval) : null;
     const value = input ? input.value : '';
+    if (op === 'plantDate' && !askPlantDateMove(arg.cid, value)) return;
     // 種植日期照舊走主管原本的 custFix（主管頁客戶履歷也是這個）
     const payload = op === 'plantDate' ? { action: 'custFix', cid: arg.cid, what: 'plantDate', value } : Object.assign({ action: 'admin', op, value }, arg);
     let r, offline = false;
     try { r = await withBusy(btn, admBusyText(op), () => api(payload)); } catch (e) { offline = true; }
+    if (r && r.code === 'SEASON_LAST' && r.season !== arg.seasonOk) { // 頁面開很久、不知道他有下一季：照最新的再問一次
+      if (!confirm(admAskText(op, Object.assign({}, arg, { seasonOk: r.season }), heading))) return;
+      payload.seasonOk = arg.seasonOk = r.season;
+      r = null;
+      try { r = await withBusy(btn, admBusyText(op), () => api(payload)); } catch (e) { offline = true; }
+    }
     if (!r || !r.ok) {
       // 後台的原因本身已經是「中文／緬文」，緬文小字只補「沒有存成功」；沒有原因時兩邊都寫「請再試一次」
       const reason = r && r.message;
@@ -3844,6 +3946,11 @@
     const done = admDoneMsg(op);
     a.msg = done[0];
     a.msgMy = done[1];
+    if (r.seasonCancelled) { // 刪的是那一季唯一的拜訪：後台把那一季一起取消了
+      const no = r.seasonCancelled;
+      a.msg = `已刪除，第 ${no} 季已取消，回到第 ${no - 1} 季已結案`;
+      a.msgMy = `ဖျက်ပြီးပြီ၊ စိုက်ရာသီ ${no} ကို ပယ်ဖျက်ပြီး စိုက်ရာသီ ${no - 1} စာရင်းပိတ်ထားသည့် အခြေအနေသို့ ပြန်ထားပြီ`;
+    }
     if (op === 'staffDelete' && r.customersLeft) {
       a.msg += `；他名下還有 ${r.customersLeft} 位客戶，請改負責業務`;
       a.msgMy += `၊ ၎င်းတာဝန်ယူထားသော ဖောက်သည် ${r.customersLeft} ဦး ကျန်သေးသည်၊ တာဝန်ခံ ဝန်ထမ်း ပြောင်းပေးပါ`;

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261216-215635">
+<meta name="app-build" content="build-20261217-165601">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -193,7 +193,7 @@ details.profile summary{font-weight:700;cursor:pointer}
 .fields{display:grid;gap:10px;margin-top:10px}
 .fields .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 .fields .row4{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end} /* 0.4.71 地區｜鎮｜村｜GPS（0.4.75 鄉改村、鎮在前）：電腦一排四格、手機 375 寬兩格兩排（140px 實測 375 會變一格一排） */
-#pGps{background:var(--surface,#f6f6f2);color:var(--muted)}
+#pGps,#pName[readonly]{background:var(--surface,#f6f6f2);color:var(--muted)}
 .price-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;position:relative}
 .price-row .punit{grid-column:1/-1;margin:-4px 0 0;text-align:right} .price-row .pcw{min-width:0;grid-column:1/-1} .price-row .pcw .pc{margin-top:6px} /* 0.4.89 作物下拉（中文／緬文）＋選「其他」才出現的自填框 */
 .price-row .del{position:absolute;right:6px;top:12px;border:1px solid var(--line);background:var(--surface);border-radius:99px;width:30px;height:30px;cursor:pointer} /* 0.4.92 低4：原本 top:-10px 壓到作物下拉 → 放進框內，作物那行右邊讓位 */
@@ -225,7 +225,7 @@ li.go{cursor:pointer}
 .hphoto{touch-action:manipulation;cursor:zoom-in} .bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px} .bigphoto[hidden]{display:none} .bigphoto img{max-width:100%;max-height:calc(100vh - 100px);object-fit:contain} .bigphoto{overflow:auto} .growsplit .ptxt,.growsplit .gent{overflow-wrap:anywhere;min-width:0} .growsplit .pgrid .btn2{white-space:normal;min-width:0} .growsplit .pgrid>*{box-sizing:border-box;max-width:100%} /* 抓BUG第18輪 手機1、6：大圖不超過一個螢幕高、可捲；兩欄裡長字、照片按鈕在 360 寬不超出欄框 */ .bigphoto .bigbar{display:flex;gap:10px} .bigphoto .bigbar a,.bigphoto .bigbar button{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:0;border-radius:10px;background:#fff;color:#111;font-weight:700;text-decoration:none;cursor:pointer} /* 第28任 照片點兩下看大圖、另存檔案 */
 .measure{margin:8px 0;border:1px solid var(--line);border-radius:10px;padding:6px 10px} .measure summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px} /* 0.4.77 採收量測 */
 .vclose{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0} .vclose .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:6px 0} .vclose .pgrid .btn2.small,.vclose .pgrid img{width:100%;margin:0} .mcard{list-style:none;padding:8px 10px;margin:6px 0;border:1px dashed var(--line);border-radius:8px;font-variant-numeric:tabular-nums} .mcard li{display:block;border:0;padding:1px 0;overflow-wrap:anywhere} /* 0.4.77 種植資料：結案照片格子＋量測卡 */
-.plbtns{display:flex;gap:8px;align-items:stretch;margin:6px 0} .plbtns #plWordBtn{flex:1;min-width:0;min-height:48px} .plbtns #plEditBtn{flex:0 0 auto;min-height:48px;padding:4px 12px} /* 0.4.77 種植資料：大按鈕 Word、小按鈕修改 */
+.plbtns{display:flex;gap:8px;align-items:stretch;margin:6px 0} .plbtns #plWordBtn{flex:1;min-width:0;min-height:48px} .plbtns #plEditBtn{flex:0 0 auto;min-height:48px;padding:4px 12px} .plseason{margin:10px 0} .plseason>.btn2,#plSeasonKinds .btn2{display:block;width:100%;min-height:48px;margin:0 0 8px} #plSeasonKinds{padding:10px 12px;border:1px solid var(--line);border-radius:10px} #plSeasonKinds p{margin:0 0 10px} #plSeasonKinds .my{display:block} #plSeasonKinds .btn2.on{border-color:var(--paddy);border-width:2px;font-weight:700} /* 0.4.77 種植資料：大按鈕 Word、小按鈕修改 */
 .hdracts{display:flex;flex-direction:column;gap:6px;align-items:stretch} #feedbackBtn{min-height:44px;padding:4px 12px;border:1px solid var(--paddy);border-radius:99px;background:var(--surface);color:var(--paddy);font:inherit;font-size:.9rem;font-weight:700;line-height:1.15;cursor:pointer;white-space:nowrap} #feedbackBtn .my{display:block;font-size:.7rem;font-weight:400;color:inherit;line-height:1.5} #feedbackBox{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px} #feedbackBox[hidden]{display:none} #feedbackBox .fbcard{background:var(--bg);border-radius:14px;padding:16px;width:100%;max-width:480px;display:flex;flex-direction:column;gap:10px} /* 0.5.03 提供建議 */
 #logoutBtn{min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:inherit;font:inherit;font-size:.9rem;font-weight:700;line-height:1.15;cursor:pointer;white-space:nowrap} #logoutBtn .my{display:block;font-size:.7rem;font-weight:400;color:inherit;line-height:1.5} /* 0.4.75 右上角看得清楚的登出鈕（按的範圍 44px） */
 .chip[aria-pressed="true"]{background:var(--paddy);color:var(--surface);border-color:var(--paddy)}
@@ -281,7 +281,7 @@ header.homehdr{position:relative}
 .hvbar{border:1.5px solid var(--chili);background:var(--chili-soft);border-radius:12px;padding:8px 10px;margin:4px 0 10px;min-width:0;overflow-wrap:anywhere}
 .hvhead{display:block;width:100%;text-align:left;border:0;background:none;color:var(--chili);font:inherit;font-weight:700;cursor:pointer;padding:4px 0;min-height:44px}
 .hvhead .my{display:block;font-weight:400;font-size:.8rem}
-.hvlist{list-style:none;margin:6px 0;padding:0} .hvlist li{display:block;border-bottom:1px solid var(--line);padding:8px 12px;cursor:pointer;overflow-wrap:anywhere} .hvlist li small{color:var(--muted)} /* display:block 蓋掉全站 li 的左右排（不然一位會擠成好幾欄） */
+.hvlist{list-style:none;margin:6px 0;padding:0} .hvlist li{display:block;border-bottom:1px solid var(--line);padding:8px 12px;cursor:pointer;overflow-wrap:anywhere} .hvlist li small{color:var(--muted)} .hvlist li.hvnote{border-bottom:0;cursor:default;font-weight:700} .hvnote .my{display:block;font-weight:400} /* display:block 蓋掉全站 li 的左右排（不然一位會擠成好幾欄） */
 .hvhide{border:1px solid var(--chili);background:var(--surface);color:var(--chili);border-radius:99px;font:inherit;font-size:.85rem;padding:4px 12px;min-height:36px;cursor:pointer} .hvhide .my{font-size:.7rem;margin-left:4px}
 .cmpg{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 10px} .cmpg h4{margin:0 0 6px;font-size:1rem} .cmpg textarea{width:100%;min-height:70px;margin-top:6px} .cmpg input{width:100%;margin-bottom:6px} .cmpbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .cmpbtns .btn2{min-height:44px}
 #meetBody.cmp #mediaRow,#meetBody.cmp #againBtn,#meetBody.cmp #noteBox{display:none} /* 第27任：對照農民三組拍照、三段打字 */
@@ -319,6 +319,7 @@ li.plan>.pill{min-width:6.6em;text-align:center;flex:none}
 /* 第3輪：只讓左邊文字縮、右邊狀態標籤（.pill：已上傳、第 N 週、逾期…）不縮；拿掉整頁繼承的 overflow-wrap（會讓窄按鈕被擠成一字一行） */
 li>span:not(.pill){min-width:0;overflow-wrap:anywhere}
 li>.pill{flex:none}
+.pill.hvtag{display:inline-block;white-space:normal;line-height:1.35;border-radius:12px;padding:3px 9px} .pill.hvtag .gnw{white-space:nowrap} /* 採收中、採收期已過：字比較長，要能換行 */
 #trialList li>.pill{flex:0 0 auto;max-width:46%;text-align:center;line-height:1.35;padding:3px 9px;border-radius:12px} #trialList li>span:first-child{flex:1 1 auto;min-width:0} #trialList .pill .gz,#trialList .pill .gm{white-space:normal} #trialList .pill .gnw{white-space:nowrap} #trialList .pill .gz{font-size:.9rem} #trialList .pill .gm{font-size:.7rem;font-weight:400} /* 第26任：「第 N 天／N 天」比原本「第 N 週」長，360 寬不能把左邊名字擠成一條。抓BUG 手機組 2：原本 nowrap，「第 N 天（未設生長天數）」撐到 239px、左邊剩 55px → 標籤最寬 46%，只在空格換行（緬文不拆字：keep-all、不用 anywhere） */
 .progress h3 .who{flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
 /* 0.5.16 董事長截圖「這個可以隱藏收合」：Android 加到主畫面說明預設收成一行（點開看全文），右邊一顆「知道了」 */
@@ -697,6 +698,16 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <button type="button" class="btn2" id="plWordBtn">📄 產生 Word 檔<span class="my">Word ဖိုင် ထုတ်ရန်</span></button>
       <button type="button" class="btn2 small" id="plEditBtn" hidden>✎ 修改<span class="my">ပြင်ရန်</span></button><!-- 0.4.82 修改搬到月分工作進度：這顆一律藏起來（id 留著，舊程式找得到） -->
     </div>
+    <!-- 農民種下一季：主管確認結案的、自己負責的才出現（第30任） -->
+    <div class="plseason" id="plSeason" hidden>
+      <button type="button" class="btn2" id="plSeasonBtn">🌱 開始下一季<span class="my">နောက်စိုက်ရာသီ စတင်ရန်</span></button>
+      <div id="plSeasonKinds" hidden>
+        <p>這一季要做哪一種？編號不變，上一季的紀錄留在這裡，隨時看得到。<span class="my">ဤစိုက်ရာသီတွင် မည်သည့်အမျိုးအစား လုပ်မည်နည်း။ နံပါတ် မပြောင်းပါ၊ ယခင်စိုက်ရာသီ၏ မှတ်တမ်းကို ဤနေရာတွင် အမြဲ ကြည့်နိုင်သည်။</span></p>
+        <button type="button" class="btn2" data-season="農戶">一般拜訪農民<span class="my">ပုံမှန်သွားရောက် လယ်သမား</span></button>
+        <button type="button" class="btn2" data-season="試作">對照農民<span class="my">နှိုင်းယှဉ် လယ်သမား</span></button>
+        <button type="button" class="btn2" data-season="推廣">推廣農民<span class="my">စံပြ လယ်သမား</span></button>
+      </div>
+    </div>
     <p class="sub" id="plWordHint" aria-live="polite"></p><!-- 0.4.82 種植資料頁只剩看紀錄、產生 Word：Word 的提示字 -->
     <!-- 0.4.77 董事長「目前種植資料要有從頭到尾紀錄的文字、圖片」：這位農民全部拜訪（由舊到新；照片、錄音按了才下載）
          0.4.80 中4：移到修改表單、提示字下面，按「修改」時表單就在卡片正下方 -->
@@ -745,10 +756,11 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         <!-- 0.4.82 董事長截圖：結案（審核過）的客戶從下拉消失後，新增時要能「快速帶入舊客戶資料」：只列自己負責、已結案、同類型的；帶基本資料，作物、品種、代碼、種植日期、目前面積、GPS 不帶（新一季重填）；存檔照舊建新客戶 -->
         <div id="quickFillBox" hidden><label class="lab" for="quickFill">從已結案的舊客戶帶入<span class="my">စာရင်းပိတ်ပြီး ဖောက်သည်ဟောင်းမှ ယူမည်</span></label>
           <select id="quickFill"></select>
-          <p class="sub">只帶名字、電話、地區、鎮、村、地址等基本資料；作物、品種、種植日期、目前面積要重填，存檔會建一位新客戶／နာမည်၊ ဖုန်း၊ ဒေသ၊ မြို့နယ်၊ ကျေးရွာ၊ လိပ်စာ အခြေခံ အချက်အလက်သာ ယူမည်။ သီးနှံ၊ မျိုး၊ စိုက်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်၊ သိမ်းလျှင် ဖောက်သည်အသစ် ဖြစ်မည်</p></div>
+          <p class="sub" id="quickFillTip">只帶名字、電話、地區、鎮、村、地址等基本資料；作物、品種、種植日期、目前面積要重填，存檔會建一位新客戶／နာမည်၊ ဖုန်း၊ ဒေသ၊ မြို့နယ်၊ ကျေးရွာ၊ လိပ်စာ အခြေခံ အချက်အလက်သာ ယူမည်။ သီးနှံ၊ မျိုး၊ စိုက်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်၊ သိမ်းလျှင် ဖောက်သည်အသစ် ဖြစ်မည်</p>
+          <p class="sub" id="quickSeasonTip" hidden>選了就是幫這位農民開始下一季：編號不變，作物、代碼、種植日期、目前面積要重填<span class="my">ရွေးလိုက်လျှင် ဤလယ်သမားအတွက် နောက်စိုက်ရာသီ စတင်ခြင်း ဖြစ်သည် - နံပါတ် မပြောင်းပါ၊ သီးနှံ၊ ကုဒ်၊ စိုက်သည့်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်</span></p></div>
         <div id="dealerTypeBox"><label class="lab" for="pType">類型<span class="my">အမျိုးအစား</span></label>
           <select id="pType"><option value="盤商">盤商／ကုန်သည်</option><option value="種子商">種子商／မျိုးစေ့ဆိုင်</option></select></div>
-        <div><label class="lab" for="pName" id="pNameLab">名字<span class="my">အမည်</span></label><input type="text" id="pName" maxlength="60"></div>
+        <div><label class="lab" for="pName" id="pNameLab">名字<span class="my">အမည်</span></label><input type="text" id="pName" maxlength="60"><small id="pNameNote" hidden>編號和名字沿用，要改名請洽主管<span class="my">နံပါတ်နှင့် အမည်ကို ယခင်အတိုင်း ဆက်သုံးမည်၊ အမည်ပြောင်းလိုပါက မန်နေဂျာကို မေးပါ</span></small></div>
         <div class="dealer-only"><label class="lab" for="pOwner">老闆名字<span class="my">ပိုင်ရှင် အမည်</span></label><input type="text" id="pOwner" maxlength="60"></div>
         <div><label class="lab" for="pPhone">電話<span class="my">ဖုန်း</span></label><input type="tel" id="pPhone" maxlength="30" inputmode="tel"></div>
         <!-- 0.4.71 董事長截圖：地區旁加村、鎮（業務手打）、GPS 座標（拍照時自動帶入、不能手打）；窄螢幕自動換行
