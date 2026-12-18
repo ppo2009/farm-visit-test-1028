@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261217-165601">
+<meta name="app-build" content="build-20261218-082328">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -146,6 +146,9 @@ li.assigned .meta{display:block;color:var(--muted);font-size:1rem;margin-top:2px
 .todoboard h2 .sub{font-size:.85rem;color:var(--muted)} /* 0.5.14 排版：說明不再截成「…」，跟其他區塊一樣大小、可換行 */
 .todoboard .tasksum{border:0;background:none;padding:0;margin:0 0 6px}
 .todoboard #taskList,.todoboard .tcgrps{margin:0 0 18px}
+.taskmore{border:1px dashed var(--line);border-radius:12px;padding:0 12px;margin:10px 0 18px;background:var(--surface)}
+.taskmore>summary{cursor:pointer;padding:11px 0;min-height:44px;font-weight:600}.taskmore[open]{padding-bottom:10px}
+.taskmore li{overflow-wrap:anywhere}
 .tcgrp h3{margin:10px 0 4px} .tcgrp:first-child h3{margin-top:0}
 .tczero{margin:4px 0 0;font-size:.8rem;color:var(--muted)}
 .tcgrp li small{margin-left:6px;white-space:nowrap}
@@ -192,6 +195,7 @@ details.profile{border:1px solid var(--line);border-radius:12px;padding:10px 12p
 details.profile summary{font-weight:700;cursor:pointer}
 .fields{display:grid;gap:10px;margin-top:10px}
 .fields .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.seedrow{display:flex;gap:10px;align-items:stretch} .seedrow input{flex:1;min-width:0} .seedrow .btn2{width:auto;flex:0 0 96px} .seedbox .sub{margin:4px 0 8px}
 .fields .row4{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end} /* 0.4.71 地區｜鎮｜村｜GPS（0.4.75 鄉改村、鎮在前）：電腦一排四格、手機 375 寬兩格兩排（140px 實測 375 會變一格一排） */
 #pGps,#pName[readonly]{background:var(--surface,#f6f6f2);color:var(--muted)}
 .price-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;position:relative}
@@ -357,6 +361,7 @@ header.homehdr.open #hdrMenu .syncbadge{min-height:44px} header.homehdr.open .hd
 #home .htabs .tbadge{top:2px}
 body[data-view="home"]{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 body[data-view="home"] #toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+#toast{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);overflow-y:auto} /* 好幾位一起「沒有存」時提示很長：最上面那位也看得到，太長可以捲（不要加 overscroll-behavior，短提示會擋住整頁捲動） */
 #iosTip,#androidTip{position:relative}
 /* 第24任 第六批⑨⑭⑯⑰ */
 .pwrow{display:flex;gap:8px;align-items:stretch} .pwrow input{flex:1} .pweye{flex:none;min-width:72px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;font-size:.9rem;line-height:1.2} .pweye .my{display:block;font-size:.7rem}
@@ -398,7 +403,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 <body>
 <div class="tip" id="iosTip" hidden><span class="tipbody">📱 iPhone 請先按下方「分享」→「加入主畫面」，以後<strong>只從主畫面的圖示打開</strong>，離線存的資料才不會不見。<span class="my">iPhone တွင် 「Share」→「Add to Home Screen」 နှိပ်ပြီး နောက်ပိုင်း ပင်မစာမျက်နှာရှိ အိုင်ကွန်မှသာ ဖွင့်ပါ။ ဒါမှ အော့ဖ်လိုင်း မှတ်တမ်း မပျောက်ပါ။</span></span><button type="button" class="link" id="iosTipClose">知道了，不再顯示<span class="my">နားလည်ပြီ၊ ထပ်မပြပါနှင့်</span></button></div><!-- 0.4.92 中2 加緬文（待校對）；第24任 必改第二批②：可關閉（緬文沿用舊的，關閉鈕的緬文等譯者） -->
 <!-- 0.5.26（董事長：GM 進錯網址要有提示）：主管、總經理用業務打卡網址登入時，showHome 顯示這一條 -->
-<div class="tip" id="bossTip" hidden><b>這是業務打卡頁。</b>你是主管／總經理帳號，要看管理畫面（總覽、任務、帳號、主管匯報）請到主管頁：<a href="boss.html">打開主管頁 →／မန်နေဂျာ စာမျက်နှာ ဖွင့်ရန် →</a><span class="my">ဤသည်မှာ ဝန်ထမ်း မှတ်တမ်းတင် စာမျက်နှာ ဖြစ်သည်။ မန်နေဂျာ / အထွေထွေမန်နေဂျာ ဖြစ်ပါက မန်နေဂျာ စာမျက်နှာသို့ သွားပါ</span></div>
+<div class="tip" id="bossTip" hidden><b>這是業務打卡頁。</b>你是主管／總經理帳號，要看管理畫面（今天、任務、帳號、主管匯報）請到主管頁：<a href="boss.html">打開主管頁 →／မန်နေဂျာ စာမျက်နှာ ဖွင့်ရန် →</a><span class="my">ဤသည်မှာ ဝန်ထမ်း မှတ်တမ်းတင် စာမျက်နှာ ဖြစ်သည်။ မန်နေဂျာ / အထွေထွေမန်နေဂျာ ဖြစ်ပါက မန်နေဂျာ စာမျက်နှာသို့ သွားပါ</span></div>
 <div class="tip" id="androidTip" hidden><details class="tipfold"><summary>📱 Android 加到主畫面（點開看說明）<span class="my">ပင်မစာမျက်နှာသို့ ထည့်နည်း (နှိပ်ပြီး ကြည့်ပါ)</span></summary>請按右上角「⋮」→「加到主畫面」（或「安裝應用程式」），以後<strong>只從主畫面的圖示打開</strong>，用起來比較快，離線存的資料也比較不會不見。<span class="my">Android တွင် ညာဘက်အပေါ် 「⋮」 →「Add to Home screen」(သို့)「Install app」 ကို နှိပ်ပြီး နောက်ပိုင်း ပင်မစာမျက်နှာရှိ အိုင်ကွန်မှသာ ဖွင့်ပါ။ ပိုမြန်ပြီး အော့ဖ်လိုင်း မှတ်တမ်းလည်း မပျောက်ပါ။</span></details><button type="button" class="link" id="androidTipClose">知道了，不再顯示／နားလည်ပြီ၊ ထပ်မပြပါနှင့်</button></div><!-- 0.4.94 低3：可關閉、記住不再顯示（localStorage）；0.5.16 董事長截圖「可以隱藏收合」：預設收成一行，點開才看完整說明 -->
 
 <!-- 登入 -->
@@ -519,6 +524,10 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <h2>主管已派發的任務<span class="my">မန်နေဂျာ ပေးထားသော လုပ်ငန်းများ</span><span class="sub">誰派、什麼時候派、做完沒；做完打勾／မည်သူပေးသည်၊ မည်သည့်အချိန်ပေးသည်၊ ပြီးမပြီး ကြည့်နိုင်သည်၊ ပြီးလျှင် အမှန်ခြစ်ပါ</span></h2>
   <div class="tasksum" id="taskSummary"></div>
   <ul id="taskList"></ul>
+  <!-- 系統每次最多派幾條「太久沒去」，排不進去的人列在這裡，點開看名字（董事長 2026-12-17 第三批） -->
+  <details class="taskmore" id="taskMore" hidden><summary id="taskMoreHead"></summary>
+    <p class="sub">這幾位太久沒去，有空先去。去打卡後會自己從這裡消失。<span class="my">ဤဖောက်သည်များထံ မသွားဖြစ်သည်မှာ ကြာပြီ၊ အချိန်ရလျှင် အရင်သွားပါ။ သွားရောက် မှတ်တမ်းတင်ပြီးလျှင် ဤစာရင်းမှ အလိုအလျောက် ဖယ်ပေးပါမည်။</span></p>
+    <ul id="taskMoreList"></ul></details>
   <!-- 0.5.14 客戶「歷史就是已完成的事情，還沒是歷史的就留在執行」：「已開發的客戶」（本月已經新增的）搬到歷史成就（id 不變） -->
   </div>
   <!-- 第24任 第六批⑧：「快速打卡」搬到首頁最上方（田間打卡分頁） -->
@@ -536,6 +545,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <section class="msec" id="todoPlanGrow">
     <h3 class="msub">主管訂的目標<span class="my">မန်နေဂျာ သတ်မှတ်ထားသော ပစ်မှတ်</span></h3>
     <ul id="planList"></ul>
+    <p class="sub">還沒上傳的拜訪、主管還沒確認的簽約，都還沒算進來<span class="my">မတင်ရသေးသော သွားရောက်မှုများနှင့် မန်နေဂျာ အတည်မပြုရသေးသော စာချုပ်များကို ထည့်မတွက်ရသေးပါ</span></p>
     <!-- 0.4.75 董事長：種植進度百分比，自己負責的農民（三類）依百分比由高到低；100%＝選單分頁該作物的生長天數（0.5.14 起主管填，程式不假設固定天數） -->
     <h3 class="msub">農民種植進度（依作物生長天數）<span class="my">စိုက်ပျိုးမှု တိုးတက်မှု (သီးနှံ ကြီးထွားရက်အလိုက်)</span></h3>
     <ul id="growList"></ul>
@@ -582,6 +592,8 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <button type="button" class="link" id="plCancel">取消修改／မပြင်တော့</button>
     </div>
     <p class="sub" id="plHint"></p>
+    <!-- 給了幾包種子：新增時沒填的在這裡補，每一件進行中的對照、推廣各一列（app.js renderSeedBox） -->
+    <div class="trial seedbox" id="seedBox" hidden></div>
     <div class="progress" id="closeProgress" hidden aria-live="polite"></div>
     <!-- 0.4.73 董事長「點進去要有之前拜訪過的紀錄及照片及錄音」：過往全部拜訪（照片、錄音按了才下載） -->
     <div class="progress vhist" id="closeHistory" hidden aria-live="polite"></div>
@@ -722,7 +734,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
   <div class="card">
     <!-- 拜訪類別切換：農民＝一般拜訪／試作／推廣，盤商或種子商＝盤商／種子商；首頁少點一層（2026-11-12 董事長同意優化 1） -->
     <div class="catswitch" id="catSwitch" role="group" aria-label="拜訪類別 သွားရောက်မှု အမျိုးအစား"></div>
-    <p class="warn signhint" id="signHint" hidden>簽約結案：選店家 → 按「有見到」→「已簽約」會自動打開 → 寫簽約內容 → 送主管確認<span class="my">စာချုပ် စာရင်းပိတ် - ဆိုင် ရွေး → 「တွေ့ပြီ」 နှိပ် → 「စာချုပ်ချုပ်ပြီး」 အလိုအလျောက် ပွင့်မည် → စာချုပ် အကြောင်းအရာ ရေး → မန်နေဂျာ အတည်ပြုရန် ပို့</span></p><!-- 第24任 第六批⑫ -->
+    <p class="warn signhint" id="signHint" hidden>簽約結案：選店家 → 寫簽約內容 → 送主管確認<span class="my">စာချုပ် စာရင်းပိတ် - ဆိုင် ရွေး → စာချုပ် အကြောင်းအရာ ရေး → မန်နေဂျာ အတည်ပြုရန် ပို့</span></p><!-- 第24任 第六批⑫ -->
     <div id="farmerPickBox"><!-- 第28任 2026-11-20：從首頁「＋ 新增○○農民」進來時整塊收起（本來就是新增，不用再選、再找） -->
       <label class="lab" for="farmer" id="farmerLab">選擇農民<span class="my">လယ်သမား ရွေးပါ</span></label>
       <!-- 第24任 第六批④（tomtom 實測：新增藏在下拉選單裡、清單不能搜尋）加搜尋（名字、代碼、村、鎮、地區）＋「＋新增」按鈕。
@@ -773,7 +785,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         </div>
         <!-- 第24任 第六批③（tomtom 實測：新增農民 19 欄、4 個螢幕）：必填只有名字（手機、後台都一樣），其他先收起來，之後拜訪可以補 -->
         <!-- 第28任 2026-11-19 董事長截圖「更多資料不要做縮放，把可種植面積、種植日期、其他都顯示出來」：原本是可收合的 <details>，改成一般區塊，標題留著當分段，欄位一直顯示 -->
-        <div class="more" id="profileMore"><div class="morehead">更多資料（可之後補）<span class="my">နောက်ထပ် အချက်အလက်（နောက်မှ ဖြည့်နိုင်）</span></div><div class="fields">
+        <div class="more" id="profileMore"><div class="morehead">更多資料<span class="my">နောက်ထပ် အချက်အလက်</span></div><div class="fields">
         <div class="dealer-only"><label class="lab" for="pAddress">地址<span class="my">လိပ်စာ</span></label><input type="text" id="pAddress" maxlength="200"></div>
         <!-- 0.4.73 董事長截圖：盤商、種子商「品牌」改成「作物」下拉（跟農民同一份作物清單），選單沒有的寫在下面「其他」；舊品牌資料留在試算表不動 -->
         <div class="dealer-only"><label class="lab" for="pDCrop">作物<span class="my">သီးနှံ</span></label><select id="pDCrop"></select></div>
@@ -783,6 +795,9 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         </div>
         <div class="farmer-only"><label class="lab" for="pPlantDate">種植日期<span class="my">စိုက်သည့်ရက်</span></label><input type="date" id="pPlantDate" aria-describedby="pPlantDateHint">
           <p class="sub" id="pPlantDateHint" style="margin:4px 0 0">填播種那天，不是移栽那天<span class="my">မျိုးစေ့ချတဲ့နေ့ကို ထည့်ပါ၊ ပြောင်းစိုက်တဲ့နေ့ မဟုတ်ပါ</span></p></div>
+        <!-- 新增對照、推廣農民才出現。記在「試作」那一件的「用量」，不是客戶資料（第30任 2026-12-17，第三批） -->
+        <div class="trial-only" hidden><label class="lab" for="pSeedPacks">給了幾包種子（可以先不填）<span class="my">ပေးထားသော မျိုးစေ့ထုပ် အရေအတွက် (ယခု မဖြည့်သေးလည်း ရသည်)</span></label><input type="number" id="pSeedPacks" min="0" step="any" inputmode="decimal" aria-describedby="pSeedPacksHint">
+          <p class="sub" id="pSeedPacksHint" style="margin:4px 0 0">總共給這位幾包。還不知道就留空白，之後到「執行任務」的「我負責的客戶」選這位再補<span class="my">ဤလယ်သမားကို စုစုပေါင်း ဘယ်နှထုပ် ပေးထားသည်ကို ဖြည့်ပါ။ မသိသေးလျှင် အလွတ်ထားပါ၊ နောက်မှ 「လုပ်ငန်း」 ရှိ 「ကျွန်ုပ် တာဝန်ယူသော ဖောက်သည်」 တွင် ဤလယ်သမားကို ရွေးပြီး ဖြည့်ပါ</span></p></div>
         <!-- 0.4.71 董事長：「使用肥料」改「其他」（資料照存在客戶清單「使用肥料」欄，不搬欄位） -->
         <div><label class="lab" for="pFert">其他<span class="my">အခြား</span></label><input type="text" id="pFert" maxlength="120"></div><!-- 一般／試作／推廣農民、盤商、種子商都有 -->
         </div></div>
@@ -861,7 +876,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <div><label class="lab" for="dcNote" id="dcNoteLab">說明（必填）<span class="my">မှတ်ချက် (မဖြစ်မနေ)</span></label>
         <textarea id="dcNote" maxlength="500" placeholder="例：談成，下個月開始進 A 品牌種子／沒談成，老闆只賣自己的品牌&#10;ဥပမာ - သဘောတူပြီ၊ နောက်လ A တံဆိပ် မျိုးစေ့ ယူမည် / မအောင်မြင်၊ ဆိုင်ရှင်က ကိုယ်ပိုင်တံဆိပ်သာ ရောင်းသည်"></textarea></div>
       <!-- 0.5.26（董事長：不能按的時候紅字提示「還沒有填契約內容」）：已簽約、簽約內容空白時顯示 -->
-      <p class="sub" id="dcNoteWarn" hidden style="color:var(--chili);font-weight:700">還沒有填簽約內容，填好才能按最下面的「簽約送主管確認」／စာချုပ် အကြောင်းအရာ မဖြည့်ရသေးပါ၊ ဖြည့်ပြီးမှ အောက်ဆုံးရှိ 「စာချုပ် ပို့မည်」 ကို နှိပ်နိုင်သည်</p>
+      <p class="sub" id="dcNoteWarn" hidden style="color:var(--chili);font-weight:700">還沒有填簽約內容，填好才能按最下面的「簽約送主管確認」／စာချုပ် အကြောင်းအရာ မဖြည့်ရသေးပါ၊ ဖြည့်ပြီးမှ အောက်ဆုံးရှိ 「မန်နေဂျာ အတည်ပြုရန် ပို့မည်」 ကို နှိပ်နိုင်သည်</p>
       <p class="sub" id="dcHint">送出後要等主管確認才算結案；主管退回就照常往來。<br><span class="my">ပို့ပြီးနောက် မန်နေဂျာ အတည်ပြုမှ စာရင်းပိတ်မည်။ မန်နေဂျာ ပယ်ချလျှင် ပုံမှန်အတိုင်း ဆက်ဆံမည်။</span></p><!-- 第8任：字跟著後台「結案要主管確認」設定換（app.js 跟 closeHint 同一處） -->
     </div>
 
@@ -932,7 +947,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         <!-- 0534：客戶「業務推廣看不到推廣的品種」→ 顯示品種（種子公司・品種／代碼），在上面作物那一行改 -->
         <p class="sub" id="tVarietyLine"></p>
         <div class="row2">
-          <div><label class="lab" for="tDosage">用量<span class="my">သုံးစွဲပမာဏ</span></label><input type="text" id="tDosage" maxlength="120" placeholder="例：每英畝 2 包／တစ်ဧကလျှင် ၂ အိတ်"></div>
+          <div><label class="lab" for="tDosage">用量<span class="my">သုံးစွဲပမာဏ</span></label><input type="text" id="tDosage" maxlength="120" placeholder="例：總共 3 包／ဥပမာ - စုစုပေါင်း 3 ထုပ်"></div>
           <div><label class="lab" for="tStart">開始日<span class="my">စတင်ရက်</span></label><input type="date" id="tStart"></div>
         </div>
       </div>

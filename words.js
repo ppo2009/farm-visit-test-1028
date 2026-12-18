@@ -228,6 +228,7 @@
     '數字_逾期': ['目前逾期沒回訪的客戶：{位數} 位', 'လက်ရှိ ရက်ကျော် ပြန်မသွားရသေးသော ဖောက်သည်: {位數} ဦး'],
     '數字_太久沒去': ['目前太久沒去的客戶：{位數} 位（農民超過 {農民天數} 天、店超過 {店天數} 天）', 'လက်ရှိ မသွားဖြစ်သည်မှာ ကြာပြီဖြစ်သော ဖောက်သည်: {位數} ဦး (လယ်သမား {農民天數} ရက်ကျော်၊ ဆိုင် {店天數} ရက်ကျော်)'],
     採收期已過: ['採收期已過 {天數} 天，請結案', 'ရိတ်သိမ်းကာလ ကျော်ပြီး {天數} ရက်ရှိပြီ၊ စာရင်းပိတ်ပါ'],
+    幾包: ['{數字}包', '{數字} ထုပ်'],
     開始對照: ['開始{類別}', '{類別} စတင်'],
     結束對照: ['結束{類別}', '{類別} ပြီးဆုံး']
   };
@@ -457,6 +458,12 @@
   /** 「採收期已過 5 天，請結案」：手機、主管頁好幾個地方都是這一句 */
   const harvestOverMy = days => fill('採收期已過', { 天數: days });
 
-  root.FarmWords = { wordMy, wordBi, wordHtml, biHtml, typedHtml, hasMy, taskMy, checkMy, closingMy, plantFailMy, noMeetMy, pricesMy, typedLineMy,
+  /** 給了幾包種子：「3包」→「3包／3 …」。以前手打的「每英畝 2 包」這種照原字，不能當成總共 2 包 */
+  const packsBi = value => {
+    const found = /^(\d+(?:\.\d+)?)包$/.exec(textOf(value));
+    return found ? found[0] + '／' + fill('幾包', { 數字: found[1] }) : textOf(value);
+  };
+
+  root.FarmWords = { packsBi, wordMy, wordBi, wordHtml, biHtml, typedHtml, hasMy, taskMy, checkMy, closingMy, plantFailMy, noMeetMy, pricesMy, typedLineMy,
     typedHeadOf, errorMy, statsMy, rejectMy, queueLabelMy, goalMy, harvestOverMy };
 })(typeof self !== 'undefined' ? self : this);

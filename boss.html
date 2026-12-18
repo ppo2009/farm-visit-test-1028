@@ -118,6 +118,7 @@ th{background:var(--bg);color:var(--muted)}
 .tipbar.bad{border-color:var(--chili)}
 .tipbar.bad .tiptxt{color:var(--chili);font-weight:700}
 .tipbar .btn,[data-relogin]{flex:none;min-height:40px}
+.tipbar .tiptxt{max-height:calc(50vh - 80px);overflow:auto} /* 兩句紅字在小手機上放不下：只有字那一塊捲，「知道了」在外面一直看得到、不壓字 */
 .photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px}
 .photos .photo{aspect-ratio:1}
 .pfig{margin:0;min-width:0} .pfig .rthumb,.pfig .photo{width:100%} .pfig figcaption{font-size:.75rem;color:var(--muted);text-align:center;margin-top:2px} /* 第27任：照片編號 */
@@ -240,7 +241,8 @@ footer.wrap{margin-top:24px}
 @media (min-width:768px){.r4{grid-template-columns:repeat(4,1fr)}}
 .rphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} .rthumb{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden;padding:0;cursor:zoom-in;font-size:.8rem;color:var(--muted)} .rthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .flags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .flag{display:inline-block;border-radius:99px;padding:3px 10px;font-size:.85rem;font-weight:700;background:var(--turmeric-soft);color:#6b4a07}
-.flag.f-loc,.flag.f-old,.flag.f-ai,.flag.f-unsure{background:var(--chili-soft);color:var(--chili)} .flags.big .flag{font-size:1rem;padding:6px 12px}
+.seenline{margin:6px 0} .seenline .btn{margin-left:6px}
+.flag.f-loc,.flag.f-old,.flag.f-unsure{background:var(--chili-soft);color:var(--chili)} .flags.big .flag{font-size:1rem;padding:6px 12px}
 .rsum{display:flex;gap:8px;align-items:flex-start;margin:8px 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .rmiss{background:#fff4c4;border:1.5px solid #e0b100;border-radius:10px;padding:8px 12px;font-weight:700;margin:8px 0}
 .rbtns{display:flex;gap:12px;max-width:760px;width:100%;margin:0 auto} .rbtns .btn{flex:1;min-height:48px;font-size:1rem;font-weight:700}
@@ -248,6 +250,7 @@ footer.wrap{margin-top:24px}
 /* 固定按鈕列：改成黏在底部（sticky），自己佔位子，訊息變長、列變高時不會蓋住卡片最後幾行（第29任，人性化 A4） */
 .review>.rbtns{position:sticky;bottom:0;flex:none;flex-wrap:wrap;gap:8px 12px;width:auto;max-width:none;margin:auto -16px 0;
   padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+#closeMsg{white-space:pre-line}
 #app .review .closemsg{flex:1 0 100%;margin:0;max-height:32vh;overflow:auto;color:var(--paddy);font-size:15px;text-align:center;overflow-wrap:anywhere}
 #app .review .closemsg.err{color:var(--chili);font-weight:700}
 #app .review .closemsg:empty{display:none}
@@ -300,7 +303,7 @@ input,select,textarea{font-size:16px}
 <!-- 0.4.88 中4：打開頁面自動讀資料時看得見「讀取中」；失敗時顯示原因＋重試 -->
 <div id="boot" hidden>
   <div class="card">
-    <h1>農戶拜訪總覽</h1>
+    <h1>主管控制台</h1>
     <p class="sub" id="bootMsg" aria-live="polite">讀取中…<span class="my">ဖတ်နေသည်</span></p>
     <button class="btn primary" type="button" id="bootRetry" hidden>重試<span class="my">ထပ်စမ်း</span></button>
     <button class="btn" type="button" id="bootLogin" hidden>改用帳號登入<span class="my">အကောင့်ဖြင့် ပြောင်းဝင်ရန်</span></button>
@@ -308,7 +311,7 @@ input,select,textarea{font-size:16px}
 </div>
 <div id="login" hidden>
   <div class="card">
-    <h1>農戶拜訪總覽</h1>
+    <h1>主管控制台</h1>
     <p class="sub">主管、總經理專用。帳號和密碼請向總經理索取（主管不能自己改密碼）。<br>မန်နေဂျာ / အထွေထွေမန်နေဂျာ သီးသန့်။ အကောင့်နှင့် စကားဝှက်ကို အထွေထွေမန်နေဂျာထံ တောင်းပါ (မန်နေဂျာ ကိုယ်တိုင် စကားဝှက် မပြောင်းနိုင်ပါ)။</p>
     <form id="loginForm" class="lform" autocomplete="on">
       <!-- 第24任 第七批設計版 L：上方永久標籤（不只 placeholder）、輸入框 16px（iPhone 不放大）、👁 顯示密碼 -->
@@ -333,7 +336,7 @@ input,select,textarea{font-size:16px}
 </div>
 <div class="wrap" id="app" hidden>
   <header>
-    <h1>農戶拜訪總覽</h1>
+    <h1>主管控制台</h1>
     <span class="sub"><span id="who"></span>・<span id="updated"></span>　<button class="btn" id="reload" type="button">重新整理</button> <button class="btn" id="showTest" type="button" hidden aria-pressed="false">顯示測試資料／စမ်းသပ် ဒေတာ ပြရန်</button> <a id="sheetLink" target="_blank" rel="noopener">開啟試算表</a> <button class="btn" id="aiBtn" type="button" hidden>AI 診斷<span class="my">AI စစ်ဆေးမှု</span></button><!-- 第28任 2026-11-21：只有總經理看得到 --> <button class="btn" id="logout" type="button">登出</button></span>
   </header>
   <div class="stats" id="stats"></div>
