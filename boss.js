@@ -576,13 +576,24 @@
   }
   function restoreTaskDraft(saved) {
     if (!saved || !hasText(saved.text) || hasText((state.tf || {}).text)) return '';
-    const farmer = (state.data.customers || []).find(c => c.id === saved.cid), toBoss = (state.data.bossList || []).some(b => b.account === saved.staff);
-    const ended = !!farmer && farmer.status === '已結束' && !toBoss;
-    state.tf = Object.assign({}, saved, { staff: String(saved.staff || ''), cid: farmer && !ended ? saved.cid : '', text: String(saved.text) });
-    // 打到一半的任務，農民後來結案了：選單裡已經沒有他，講清楚，不要默默變成「不指定農民」（第30任，抓BUG第29輪）
-    if (ended) state.taskMsg = '⚠ 這位客戶已結案，不能再派農民任務／ဤဖောက်သည် စာရင်းပိတ်ပြီးဖြစ်၍ လယ်သမား လုပ်ငန်း ထပ်မပေးနိုင်ပါ';
-    else if (saved.cid && !farmer) state.taskMsg = '⚠ 原本選的客戶已經不在清單裡（可能被刪除），請重新選／ယခင်ရွေးထားသော ဖောက်သည်သည် စာရင်းထဲတွင် မရှိတော့ပါ（ဖျက်ထားခြင်း ဖြစ်နိုင်ပါသည်）၊ ပြန်ရွေးပါ။';
+    state.tf = Object.assign({}, saved, { staff: String(saved.staff || ''), cid: saved.cid || '', text: String(saved.text) });
+    dropGoneTaskCust();
     return '任務內容';
+  }
+  /**
+   * 打到一半的任務，選好的客戶後來結案或被刪了：選單裡已經沒有他，講清楚，不要默默變成「不指定客戶」派出去（第30任，抓BUG第29輪）。
+   * 放回草稿、重新整理後重畫，兩條路都走這裡
+   */
+  function dropGoneTaskCust() {
+    if (state.taskSending) return; // 正在派出：等結果回來再看，不然送出的這一條會被當成「已經在打下一條」
+    const form = state.tf || {}, cust = (state.data.customers || []).find(c => c.id === form.cid);
+    const toBoss = (state.data.bossList || []).some(b => b.account === form.staff); // 派給主管可以綁已結案的（例如整理結案報告）
+    if (!form.cid || (cust && (cust.status !== '已結束' || toBoss))) return;
+    form.cid = '';
+    if (form.lastSent) return; // 剛派完那一條的客戶還留在選單上，不是要派給他下一條：不用講
+    if (cust) state.taskMsg = '⚠ ' + sayWho(cust, '這位客戶已結案，不能再派任務／ဤဖောက်သည် စာရင်းပိတ်ပြီးဖြစ်၍ လုပ်ငန်း ထပ်မပေးနိုင်ပါ');
+    else state.taskMsg = '⚠ 原本選的客戶已經不在清單裡（可能被刪除），請重新選／ယခင်ရွေးထားသော ဖောက်သည်သည် စာရင်းထဲတွင် မရှိတော့ပါ（ဖျက်ထားခြင်း ဖြစ်နိုင်ပါသည်）၊ ပြန်ရွေးပါ။';
+    state.taskGone = state.taskMsg;
   }
   function restoreLeftTask(saved) {
     if (!hasText(saved.text) || leftTasks().some(one => one.rid === saved.rid)) return '';
@@ -746,6 +757,7 @@
     hideTip(); // 上一位的提示、「正在…」的按鈕不留給下一位（第29任，人性化 A4、A5）
     busyWork.clear();
     sendingLeft.clear();
+    savingErrors.clear();
     // 讀取中標記與快取也清掉：換人後舊請求的回應會被丟掉（S7），標記不清就永遠是「讀取中」、新的人讀不到（第二輪自行審查 T5）
     Object.assign(state, { progReq: {}, histReq: {}, histErr: {}, photoReq: {}, prog: {}, hist: {}, photos: {}, audios: {}, areq: {}, cacheGen: (state.cacheGen || 0) + 1 }); // areq：登出後舊請求的回應會被丟掉，「正在做」要一起清，不然下一位登入按鈕一直停用
     Object.assign(state, { tab: 'today', trial: null, briefOpen: '', bf: null, replyDraft: {}, tf: null, af: null, newPw: null,
@@ -755,9 +767,9 @@
     try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch (e) { /* 不支援朗讀 */ }
     // 第26任（保哥角度審查第 14 點）：登出原本靠上面幾行手動列欄位歸零，之後新增欄位忘了加就會留給下一位登入的人 →
     //   再加一道保險：一開始沒有、上面也沒歸零的欄位（執行中才長出來的）全部拿掉；計數器（防舊回應蓋新資料用的）留著
-    const RESET_KEEP = ['dataGen', 'loadSeq', 'renderGen', 'cacheGen', 'closeMsgSeq', 'mustChangeAcct', 'errs', 'ef', 'errMsg', 'errsLoading', 'vstaff', 'onlyFlag', 'onlyFail', 'openCards', 'showTest', 'review', 'closeSending'];
+    const RESET_KEEP = ['dataGen', 'loadSeq', 'renderGen', 'cacheGen', 'closeMsgSeq', 'mustChangeAcct', 'errs', 'ef', 'errMsg', 'errsLoading', 'errTurn', 'vstaff', 'onlyFlag', 'onlyFail', 'openCards', 'showTest', 'review', 'closeSending'];
     Object.keys(state).forEach(k => { if (!(k in STATE_INIT) && RESET_KEEP.indexOf(k) < 0 && ['progReq', 'histReq', 'photoReq', 'areq', 'briefOpen', 'bf', 'replyDraft', 'tf', 'af', 'newPw', 'taskMsg', 'briefMsg', 'acctMsg', 'moreOpen', 'cf', 'closeMsg', 'grpOpen', 'lastTab', 'replyRid', 'loadedAt'].indexOf(k) < 0) delete state[k]; });
-    Object.assign(state, { errs: null, ef: undefined, errMsg: '', errsLoading: false, vstaff: '', onlyFlag: false, onlyFail: false, openCards: {}, showTest: false, review: null, closeSending: null }); // 第25任 審查④：錯誤紀錄、第七批的篩選和審核狀態也不留給下一位
+    Object.assign(state, { errs: null, ef: undefined, errMsg: '', errsLoading: false, errTurn: (state.errTurn || 0) + 1, vstaff: '', onlyFlag: false, onlyFail: false, openCards: {}, showTest: false, review: null, closeSending: null }); // 第25任 審查④：錯誤紀錄、第七批的篩選和審核狀態也不留給下一位
     showLogin();
   }
 
@@ -801,6 +813,9 @@
     // 0.5.24（第21任抓BUG）：連「正在拿」的標記一起換新、換世代：重讀前發出去的履歷／進度晚到就丟掉，重讀後馬上重拿（原本會被標記擋住、存進舊的）
     Object.assign(state, { hist: {}, transcripts: {}, prog: {}, histReq: {}, histErr: {}, progReq: {}, cacheGen: (state.cacheGen || 0) + 1 }); // 第28任：按「重新整理」也清掉「沒讀到」，重拿一次
     state.data = data;
+    // 人就在錯誤紀錄，清單舊了（檢查碼對不上）、或上次沒讀到：清單也換新的。沒變就不動，正在看的那筆不會自己跳掉
+    if (state.errMsg === '⚠ ' + NOT_SAVED) state.errMsg = ''; // 清單已經是新的，看清單就知道；那筆被刪掉的話也沒有東西可以再試
+      if (state.tab === 'errors' && state.errs && (!state.errs.ok || errorListBehind())) dropErrorList();
     // 按「重新整理」：之前讀失敗的資料管理名單、拜訪、AI 診斷狀態清掉，畫面重畫時再讀一次（抓BUG第24輪 主管3、5，第29任）
     // 第25輪 主管4、7（第29任）：讀成功的也要重讀——帳號頁剛開的業務、業務剛上傳的拜訪、AI 診斷逾時後後台跑完的結果，原本都看不到
     if (state.ai && !state.ai.busy) state.ai.st = null;
@@ -956,6 +971,8 @@
     const curTab = document.querySelector('.tab[data-tab][aria-selected="true"]');
     if (state.tab !== state.lastTab && curTab && curTab.scrollIntoView) curTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (state.tab !== state.lastTab) freeTipRoom(true); // 換頁了：上一頁為紅字多留的空間拿掉（第29任，人性化 A4）
+    // 錯誤紀錄每次走進去都重讀：紅點是後台剛算的，清單還是上次打開時的話，會變成紅點寫 2、點進去說沒有
+    if (state.tab === 'errors' && state.tab !== state.lastTab) dropErrorList();
     if (state.tab !== state.lastTab) notePage();
     state.lastTab = state.tab;
     // 主管匯報分頁的紅點：總經理＝還沒看過的匯報（含 100 份以外的舊未讀，後台算的 briefUnread）；
@@ -1464,7 +1481,7 @@
         <span class="top"><b>${staffTag(s.name)}</b><span class="sub">${esc(s.account)}</span></span>
         <span class="row">任務 <b>${open}／${max}</b>${late ? ` <span class="pill p-red">逾期回訪 ${late}<span class="my">ရက်ကျော် ပြန်သွားရန် ${late}</span></span>` : ''}`
           + `${quiet ? ` <span class="pill p-red">久未回訪 ${quiet}<span class="my">မသွားဖြစ်သည်မှာ ကြာပြီ ${quiet}</span></span>` : ''}`
-          + `${idle == null ? ' <span class="pill p-yel">近期沒有拜訪<span class="my">မကြာသေးမီ သွားရောက်မှု မရှိပါ</span></span>' : idle >= idleWarn ?` <span class="pill p-red">${idle}`
+          + `${idle == null ? ' <span class="pill p-yel">近期沒有拜訪<span class="my">မကြာသေးမီ သွားရောက်မှု မရှိပါ</span></span>' : idle >= idleWarn ?` <span class="pill p-yel">${idle}`
             + ` 天沒拜訪<span class="my">${idle} ရက် မသွားဖြစ်</span></span>` : ''}`
           + `</span>
         ${plan}
@@ -1618,7 +1635,7 @@
   }
   const mmNowHM = () => { const t = new Date(Date.now() + 390 * 60000); return String(t.getUTCHours()).padStart(2, '0') + ':' + String(t.getUTCMinutes()).padStart(2, '0'); };
   const WEEKDAY = '日一二三四五六'; const WEEKDAY_MY = ['တနင်္ဂနွေ', 'တနင်္လာ', 'အင်္ဂါ', 'ဗုဒ္ဓဟူး', 'ကြာသပတေး', 'သောကြာ', 'စနေ'];
-  /** 升級版一-4「團隊今天」：每位業務今天幾筆、最後拜訪時間；超過 N 天沒拜訪黃底。今天有拜訪的排前面，黃底的排最後 */
+  /** 升級版一-4「團隊今天」：每位業務今天幾筆、最後拜訪時間；滿 N 天沒拜訪黃底（工作進度的業務卡片也是黃的）。今天有拜訪的排前面，黃底的排最後 */
   function teamToday() {
     const d = state.data, c = cfg7();
     return (d.staffList || []).filter(s => state.showTest || !isTestStaff(s.name)).map(s => {
@@ -1676,10 +1693,19 @@
   /** 逾期沒回訪、太久沒去、快採收待盯（從「需要你處理」點進來） */
   function renderOverdue() { return `<p><button class="btn" type="button" data-nav="today">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button></p>` + renderHarvestSoon() + renderTodayLists(); }
   /** 更多（手機）：任務、試作報告、主管匯報、工作進度、帳號、錯誤紀錄；有未讀或待辦顯示紅點數字 */
-  /** 第25任 審查⑦：「更多」裡的紅點，選單和手機底部共用一份。錯誤紀錄原本讀 d.errors（後台主管資料沒有這欄、永遠 0）→ 改讀打開過的錯誤紀錄 state.errs */
+  /**
+   * 「更多」裡的紅點，選單和手機底部共用一份。
+   * 錯誤紀錄只算最近 7 天沒處理的，後台算好送來（Code.gs openErrors_）：全部都算的話，很久以前的一直掛著，紅點永遠不會不見
+   */
   function moreBadges() {
-    const d = state.data || {}, e = state.errs && state.errs.ok && Array.isArray(state.errs.errors) ? state.errs.errors : [];
-    return { briefs: briefUnreadCount(), tasks: (d.tasks || []).filter(t => t.status === '待辦' && t.account === d.account).length, errors: e.filter(x => !x.done).length };
+    const d = state.data || {};
+    return { briefs: briefUnreadCount(), tasks: (d.tasks || []).filter(t => t.status === '待辦' && t.account === d.account).length, errors: Number(d.errNew) || 0 };
+  }
+  /** 讀錯誤紀錄、勾「已處理」時，後台一起帶回最新的紅點數字和檢查碼。連勾兩筆，先算好的可能後到：比手上這個還早算的不用 */
+  function takeErrorCount(answer) {
+    if (!state.data || !answer || !answer.ok || answer.errNew === undefined || answer.at < state.errCountAt) return;
+    state.errCountAt = answer.at;
+    if (answer.errNew !== (Number(state.data.errNew) || 0) || answer.errSum !== (Number(state.data.errSum) || 0)) setData({ errNew: answer.errNew, errSum: answer.errSum });
   }
   function renderMoreMenu() {
     const badge = moreBadges();
@@ -1780,6 +1806,7 @@
     const failed = /失敗/.test(String(c.trialOutcome || '')) || /種植失敗/.test(String(c.reason || '')) || (v && v.plantFail);
     if (c.result) { if (!c.reason) miss.push('簽約內容／စာချုပ် အကြောင်းအရာ'); }
     else if (!failed) { if (c.price === '' || c.price == null) miss.push('價格／ဈေးနှုန်း'); if (c.yield === '' || c.yield == null) miss.push('產量／အထွက်နှုန်း'); if (!c.buyer) miss.push('收購客戶／ဝယ်သူ'); }
+    if (c.result) return miss; // 店家本來就不用拍照：卡片上有一句灰字「沒有照片」就夠了，不算缺
     if (!(v && v.photos && v.photos.length)) miss.push('照片／ဓာတ်ပုံ');
     return miss;
   }
@@ -2098,13 +2125,13 @@
       if (a === 'seen') { markThisSeen(b, R, x); return; }
       // 第26任 低風險修正3①：原本一按就標「看過」→ 盤商、種子商（任務只能派給農民）或已結束的客戶派不出去，這筆可疑拜訪卻已經從清單消失；
       //   改成：派不了就留在清單、寫原因；派得了就帶到任務頁，任務真的派出去才標「看過」
-      if (a === 'ask') { const cu = (state.data.customers || []).find(c => c.id === x.cid);
-      if (!cu || (cu.type || '農民') !== '農民' || cu.status === '已結束') {
-        const my = !cu ? `ဤဖောက်သည်ကို စာရင်းတွင် ရှာမတွေ့ပါ၊ လက်ရှိ ဆက်သွယ်နေသော လယ်သမားများအတွက်သာ လုပ်ငန်း ပေးနိုင်ပါသည်။ ${x.staff || BI['業務']} ကို တိုက်ရိုက် ဆက်သွယ်ပါ (ဤမှတ်တမ်းကို စာရင်းတွင် ဆက်ထားပါမည်)။` : cu.status === '已結束' ? `ဤဖောက်သည်သည် စာရင်းပိတ်ပြီး ဖြစ်ပါသည်၊ လက်ရှိ ဆက်သွယ်နေသော လယ်သမားများအတွက်သာ လုပ်ငန်း ပေးနိုင်ပါသည်။ ${x.staff || BI['業務']} ကို တိုက်ရိုက် ဆက်သွယ်ပါ (ဤမှတ်တမ်းကို စာရင်းတွင် ဆက်ထားပါမည်)။`
-          : `ဤဖောက်သည်သည် 「${wordMy(cu.type) || cu.type}」 ဖြစ်ပါသည်၊ လက်ရှိ ဆက်သွယ်နေသော လယ်သမားများအတွက်သာ လုပ်ငန်း ပေးနိုင်ပါသည်။ ${x.staff || BI['業務']} ကို တိုက်ရိုက် ဆက်သွယ်ပါ (ဤမှတ်တမ်းကို စာရင်းတွင် ဆက်ထားပါမည်)။`;
-        tellClose(`⚠ 這位客戶${cu ? '是' + (cu.status === '已結束' ? '已結束的客戶' : cu.type) : '找不到'}，任務只能派給往來中的農民；請直接聯絡 ${x.staff || '業務'}（這筆先留在清單）／${my}`);
-        return;
-      }
+      if (a === 'ask') {
+        const cu = (state.data.customers || []).find(c => c.id === x.cid);
+        if (!cu || cu.status === '已結束') { // 農民、盤商、種子商都可以追問；找不到人、已經結案的才派不了
+          const my = cu ? `ဤဖောက်သည်သည် စာရင်းပိတ်ပြီး ဖြစ်ပါသည်၊ လက်ရှိ ဆက်သွယ်နေသော ဖောက်သည်များအတွက်သာ လုပ်ငန်း ပေးနိုင်ပါသည်။ ${x.staff || BI['業務']} ကို တိုက်ရိုက် ဆက်သွယ်ပါ (ဤမှတ်တမ်းကို စာရင်းတွင် ဆက်ထားပါမည်)။` : `ဤဖောက်သည်ကို စာရင်းတွင် ရှာမတွေ့ပါ၊ လက်ရှိ ဆက်သွယ်နေသော ဖောက်သည်များအတွက်သာ လုပ်ငန်း ပေးနိုင်ပါသည်။ ${x.staff || BI['業務']} ကို တိုက်ရိုက် ဆက်သွယ်ပါ (ဤမှတ်တမ်းကို စာရင်းတွင် ဆက်ထားပါမည်)။`;
+          tellClose(`⚠ ${cu ? '這位客戶已結案' : '找不到這位客戶'}，任務只能派給往來中的客戶；請直接聯絡 ${x.staff || '業務'}（這筆先留在清單）／${my}`);
+          return;
+        }
         const s = (state.data.staffList || []).find(y => y.name === x.staff);
         // 抓BUG第2輪 主管組2：拜訪的業務沒有啟用中的帳號（停用、離職、名字對不上）→ 原本帶到任務頁時選單沒選到人，瀏覽器預設第一位，按送出就派給別人。改成派不了就留在清單、寫原因（緬文待譯 D13）
         if (!s) {
@@ -2339,21 +2366,34 @@
       <details class="vmore" data-vid="${esc(v.id)}"${state.openCards && state.openCards[v.id] ? ' open' : ''}><summary class="vsum">${v.summary ? esc(v.summary) : `<span class="sub">${esc(noSummaryText(v))}</span>`}`
         + ` <span class="vexp">展開<span class="my">ချဲ့ကြည့်</span></span></summary>${more}</details></li>`; // 點摘要本身就展開（不另佔一行）
   }
+  const VISIT_PAGE = 15; // 拜訪卡片一次列幾筆，按一次「再看」多這麼多
+  const cardsShown = () => Math.max(VISIT_PAGE, Number(state.cardMax) || 0);
+  /** 後台一次只給最近 500 筆：剛好給滿時才要講「更早的請看客戶履歷」，不讓主管以為全部都在這裡（看後台給幾筆，不是看畫面剩幾筆） */
+  function visitCapNote() {
+    if (state.data.visits.length < (state.data.visitMax || VISIT_TABLE_MAX)) return '';
+    return `<p class="sub">只顯示最近 ${VISIT_TABLE_MAX} 筆${byRole('，更早的請看客戶履歷或開試算表<span class="my">နောက်ဆုံး ' + VISIT_TABLE_MAX + ' ခုသာ ပြထားသည်၊ ပိုစောသည်များကို ဖောက်သည် မှတ်တမ်း သို့မဟုတ် Sheet တွင် ကြည့်ပါ', '，更早的請看客戶履歷<span class="my">နောက်ဆုံး ' + VISIT_TABLE_MAX + ' ခုသာ ပြထားသည်၊ ယခင် သွားရောက်မှုများကို ဖောက်သည် မှတ်တမ်းတွင် ကြည့်ပါ')}</span></p>`;
+  }
+  /** 「只看某某 ✕」：卡片和表格用同一個篩選，按了就看全部的業務 */
+  const vstaffChip = () => (!state.vstaff ? '' : `<button type="button" class="btn" data-vstaffclear>只看 ${esc(state.vstaff)} ✕<span class="my">${esc(state.vstaff)} သာ ကြည့် ✕</span></button>`);
   function renderLatest() {
     const pick = visits => hideTest(visits).filter(v => !state.vstaff || v.staff === state.vstaff).sort((a, b) => b.time.localeCompare(a.time));
     let list = pick(state.data.visits);
     // 第25任 審查⑥：按鈕上的數字原本只算最新 15 筆、按下去卻從全部篩 → 數字和列出的筆數對不上。改成兩邊都看全部（主管頁讀到的最近 500 筆），再列最新 15 筆
     const doubts = pick(allVisits()).filter(v => v.sus), failed = list.filter(v => v.redo);
     const only = state.onlyFail ? failed : state.onlyFlag ? doubts : null; // 有篩選就全部列，不要只給 15 筆：前面寫幾筆就要找得到幾筆
-    list = only || list.slice(0, 15);
+    const rest = only ? 0 : Math.max(0, list.length - cardsShown());
+    list = only || list.slice(0, cardsShown());
     const tools = `<div class="vtools"><button type="button" class="btn" data-onlyflag aria-pressed="${!!state.onlyFlag}">${state.onlyFlag ? '✓ ' : ''}只看可疑的（${doubts.length}`
       + `）<span class="my">သံသယရှိဖွယ်များသာ ကြည့်ရန်（${doubts.length}）</span></button>${failed.length || state.onlyFail ? `<button type="button" class="btn" data-onlyfail aria-pressed="${!!state.onlyFail}">${state.onlyFail ? '✓ ' : ''}只看處理失敗的（${failed.length}）`
-      + `<span class="my">လုပ်ဆောင်မှု မအောင်မြင်သည်များသာ ကြည့်ရန်（${failed.length}）</span></button>` : ''}${state.vstaff ? `<button type="button" class="btn" data-vstaffclear>只看 ${esc(state.vstaff)}`
-        + ` ✕<span class="my">${esc(state.vstaff)}`
-      + ` သာ ကြည့် ✕</span></button>` : ''}</div>`;
-    return `<section><h3><span class="pill p-grn">最新拜訪</span> <span class="sub">${only ? `${state.onlyFail ? '處理失敗' : '可疑'}的拜訪（共 ${only.length} 筆）<span class="my">${state.onlyFail ? 'လုပ်ဆောင်မှု မအောင်မြင်သော သွားရောက်မှု' : 'သံသယရှိဖွယ် သွားရောက်မှု'}（${only.length}）</span>` : '最近 15 筆<span class="my">နောက်ဆုံး ၁၅ ခု</span>'}`
+      + `<span class="my">လုပ်ဆောင်မှု မအောင်မြင်သည်များသာ ကြည့်ရန်（${failed.length}）</span></button>` : ''}${vstaffChip()}</div>`;
+    return `<section><h3><span class="pill p-grn">最新拜訪</span> <span class="sub">${only ? `${state.onlyFail ? '處理失敗' : '可疑'}的拜訪（共 ${only.length} 筆）<span class="my">${state.onlyFail ? 'လုပ်ဆောင်မှု မအောင်မြင်သော သွားရောက်မှု' : 'သံသယရှိဖွယ် သွားရောက်မှု'}（${only.length}）</span>` : `最近 ${list.length} 筆<span class="my">နောက်ဆုံး ${list.length} ခု</span>`}`
       + `</span></h3>${tools}<ul class="list vcards">${list.map(vcard).join('') || '<li class="empty">' + (only ? `${state.onlyFail ? '沒有處理失敗的拜訪<span class="my">လုပ်ဆောင်မှု မအောင်မြင်သော သွားရောက်မှု မရှိပါ</span>' : '沒有可疑的拜訪<span class="my">သံသယရှိဖွယ် သွားရောက်မှု မရှိပါ</span>'}` : '還沒有拜訪紀錄。業務用打卡網頁上傳後，這裡就會出現<span class="my">သွားရောက်မှု မှတ်တမ်း မရှိသေးပါ။ ဝန်ထမ်း မှတ်တမ်းတင် ဝဘ်မှ တင်ပြီးလျှင် ဤနေရာတွင် ပေါ်လာမည်</span>')
-        + '</li>'}</ul></section>`;
+        + '</li>'}</ul>${moreCardsHtml(rest)}</section>`;
+  }
+  /** 清單最下面：還有沒列出來的就給「再看」，全部列完了才講更早的要去哪裡找。只看可疑的、處理失敗的已經全部列出來，rest 是 0 */
+  function moreCardsHtml(rest) {
+    if (!rest) return state.onlyFlag || state.onlyFail ? '' : visitCapNote();
+    return `<p class="morecards"><button type="button" class="btn" data-morecards>再看 ${Math.min(VISIT_PAGE, rest)} 筆（還有 ${rest}）<span class="my">နောက်ထပ် ${Math.min(VISIT_PAGE, rest)} ခု ကြည့်မည် (${rest} ခု ကျန်သေးသည်)</span></button></p>`;
   }
   /** 縮圖：捲到看得到才下載（15 筆 × 照片一次全抓太慢、太耗流量） */
   function lazyPhotos(root) {
@@ -2398,6 +2438,21 @@
     const picked = window.getSelection();
     return !picked.isCollapsed && picked.rangeCount > 0 && picked.getRangeAt(0).intersectsNode(box);
   }
+  /** 「再看 15 筆」：接在下面多列幾張，畫面停在原地，鍵盤的位置移到新的第一張 */
+  function showMoreCards() {
+    const before = cardsShown();
+    state.cardMax = before + VISIT_PAGE;
+    render();
+    const first = $('panel').querySelectorAll('.vcards > .vcard')[before], summary = first && first.querySelector('summary');
+    if (summary) summary.focus({ preventScroll: true });
+  }
+  /** 日曆往前、往後翻一週；0＝回到今天那幾週 */
+  function flipCalendar(step) {
+    state.calWeeks = step ? (Number(state.calWeeks) || 0) + step : 0;
+    render();
+    const same = $('panel').querySelector(`[data-calgo="${step}"]`), next = same && !same.disabled ? same : $('panel').querySelector('[data-calgo="1"]');
+    if (next) next.focus({ preventScroll: true });
+  }
   /** 新導覽、今天頁、審核、拜訪卡片的按鈕（render 最後呼叫） */
   function bindNav7() {
     const P = $('panel');
@@ -2414,6 +2469,7 @@
     }));
     P.querySelectorAll('[data-staffv]').forEach(b => b.addEventListener('click', () => {
       state.vstaff = b.dataset.staffv;
+      state.cardMax = 0;
       state.onlyFlag = false;
       state.onlyFail = false;
       state.tab = 'latest';
@@ -2429,7 +2485,9 @@
     P.querySelectorAll('[data-onlyflag]').forEach(b => b.addEventListener('click', () => { state.onlyFlag = !state.onlyFlag; state.onlyFail = false; render(); }));
     P.querySelectorAll('[data-onlyfail]').forEach(b => b.addEventListener('click', () => { state.onlyFail = !state.onlyFail; state.onlyFlag = false; render(); }));
     bindUnseen(P);
-    P.querySelectorAll('[data-vstaffclear]').forEach(b => b.addEventListener('click', () => { state.vstaff = ''; render(); }));
+    P.querySelectorAll('[data-vstaffclear]').forEach(b => b.addEventListener('click', () => { state.vstaff = ''; state.cardMax = 0; render(); }));
+    P.querySelectorAll('[data-morecards]').forEach(b => b.addEventListener('click', showMoreCards));
+    P.querySelectorAll('[data-calgo]').forEach(b => b.addEventListener('click', () => flipCalendar(Number(b.dataset.calgo))));
     if (state.tab === 'review') { bindReview(); loadPhotos(); }
     // 設計版 I：表格在窄螢幕變一列一張卡片，每格前面要有欄名 → 沒寫 data-label 的照表頭補上
     if (P.querySelectorAll) P.querySelectorAll('.tbl table').forEach(t => {
@@ -2493,7 +2551,8 @@
 
   function renderCal() {
     const t = s2d(state.data.today);
-    const monday = addDays(state.data.today, -((t.getUTCDay() + 6) % 7) - 7);
+    const weeks = Number(state.calWeeks) || 0; // 翻到哪裡：0＝平常（上星期一開始三個星期），-1＝往前一週
+    const monday = addDays(state.data.today, -((t.getUTCDay() + 6) % 7) - 7 + weeks * 7);
     const days = Array.from({ length: 21 }, (_, i) => addDays(monday, i));
     const ev = {}; days.forEach(d => { ev[d] = []; });
     // 抓BUG第4輪 主管組2：日曆也照「隱藏測試資料」排除測試帳號的拜訪、客戶（今天、紀錄表都排除了，日曆漏掉 → 跟首頁對不上）
@@ -2504,15 +2563,21 @@
     });
     hideTest(active()).forEach(c => {
       const s = dueState(c);
+      if (s === 'late' && !ev[state.data.today]) return; // 翻到沒有今天的那幾週：逾期的都寫在今天那一格
       if (s === 'late') ev[state.data.today].unshift(`<button class="ev late" data-go="${esc(c.id)}">${sdot(c.staff)}⚠ 逾期／ရက်ကျော်｜${esc(c.name)}</button>`);
       else if (c.nextDue && ev[c.nextDue]) ev[c.nextDue].push(`<button class="ev follow" data-go="${esc(c.id)}">${sdot(c.staff)}🔔 回訪／ပြန်သွားရန်｜${esc(c.name)}</button>`);
     });
-    return `<div class="cal-wrap"><div class="cal">${['一', '二', '三', '四', '五', '六', '日'].map(x => `<div class="dow">週${x}<span class="my">${WEEKDAY_MY['日一二三四五六'.indexOf(x)]}</span></div>`).join('')}
+    const oldest = hideTest(state.data.visits).map(v => v.time.slice(0, 10)).sort()[0];
+    const nav = `<div class="calnav"><button type="button" class="btn" data-calgo="-1">← 上一週<span class="my">ယခင်အပတ်</span></button>`
+      + `<b>${days[0].slice(0, 4)}/${md(days[0])}～${md(days[20])}</b>`
+      + `<button type="button" class="btn" data-calgo="0"${weeks ? '' : ' disabled'}>回今天<span class="my">ယနေ့သို့ ပြန်</span></button>`
+      + `<button type="button" class="btn" data-calgo="1">下一週 →<span class="my">နောက်အပတ်</span></button></div>`;
+    return nav + (oldest && days[0] < oldest ? visitCapNote() : '') + `<div class="cal-wrap"><div class="cal">${['一', '二', '三', '四', '五', '六', '日'].map(x => `<div class="dow">週${x}<span class="my">${WEEKDAY_MY['日一二三四五六'.indexOf(x)]}</span></div>`).join('')}
       ${days.map(d => `<div class="day${d === state.data.today ? ' today' : ''}"><span class="d">${md(d)}${d === state.data.today ? ' 今天<span class="my">ယနေ့</span>' : ''}`
         + `</span>${ev[d].join('')}</div>`).join('')}`
         + `</div></div>
       <div class="legend"><span style="--c:var(--paddy)">已拜訪</span><span style="--c:var(--turmeric)">預定回訪</span><span style="--c:var(--chili)">逾期</span></div>
-      <p class="sub">點任何一個行程，就會打開那位客戶的試作履歷。✅ 拜訪也在 Google 日曆「農戶拜訪」裡；🔔 回訪、⚠ 逾期只在這裡。<span class="my">မည်သည့် အစီအစဉ်ကိုမဆို နှိပ်လျှင် ထိုဖောက်သည်၏ နှိုင်းယှဉ်မှု မှတ်တမ်း ပွင့်လာမည်။ ✅ သွားရောက်မှုများသည် Google ပြက္ခဒိန် 「လယ်သမား သွားရောက်မှု」 တွင်လည်း ရှိသည်၊ 🔔 ပြန်သွားရန်နှင့် ⚠ ရက်ကျော်များမှာ ဤနေရာတွင်သာ ရှိသည်။</span></p>`; /* 後半句緬文照譯稿 E7 */
+      <p class="sub">點任何一個行程，就會打開那位客戶的試作履歷。✅ 拜訪也在 Google 日曆「農戶拜訪」裡；🔔 回訪、⚠ 逾期不會寫進 Google 日曆。<span class="my">မည်သည့် အစီအစဉ်ကိုမဆို နှိပ်လျှင် ထိုဖောက်သည်၏ နှိုင်းယှဉ်မှု မှတ်တမ်း ပွင့်လာမည်။ ✅ သွားရောက်မှုများသည် Google ပြက္ခဒိန် 「လယ်သမား သွားရောက်မှု」 တွင်လည်း ရှိသည်၊ 🔔 ပြန်သွားရန်နှင့် ⚠ ရက်ကျော်များကို Google ပြက္ခဒိန်ထဲသို့ ထည့်မည် မဟုတ်ပါ။</span></p>`;
   }
 
   /* ───── 客戶頁：搜尋＋篩選＋按業務分組，預設只列要注意的（2026-11-12 規劃 B） ───── */
@@ -3046,6 +3111,17 @@
     await Promise.all(Array.from({ length: Math.min(PHOTO_PARALLEL, els.length) }, worker));
   }
 
+  /**
+   * 地圖的點用什麼顏色，跟客戶清單的紅、黃同一套判斷：
+   * late＝逾期或太久沒去、due＝今天該去或快該回訪、stop＝暫停或已結束、ok＝其他。
+   * 綠色只寫「其他」：快採收的也是綠點，寫「還不用去」會跟「快採收，請到現場」互相打架
+   */
+  function mapStateOf(c) {
+    const s = dueState(c);
+    if (s === 'stop') return s;
+    if (s === 'late' || quietText(c)) return 'late';
+    return s === 'due' || quietSoon(c) ? 'due' : 'ok';
+  }
   function renderMap() {
     const pts = hideTest(state.data.customers).filter(c => c.lat && c.lng); // 抓BUG第4輪 主管組2：地圖同日曆，隱藏測試帳號的客戶
     if (!pts.length) return '<p class="empty">還沒有田區座標。業務第一次拜訪時的位置會自動記成田區座標。<span class="my">လယ်ကွက် တည်နေရာ မရှိသေးပါ။ ဝန်ထမ်း ပထမဆုံး သွားရောက်သည့် တည်နေရာကို အလိုအလျောက် မှတ်သားပေးမည်။</span></p>';
@@ -3056,10 +3132,10 @@
     const color = s => s === 'late' ? 'var(--chili)' : s === 'due' ? 'var(--turmeric)' : s === 'stop' ? '#9a9a9a' : 'var(--paddy)';
     return `<div class="card map"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="田區位置圖／လယ်ကွက် တည်နေရာ မြေပုံ">
       <rect width="${W}" height="${H}" fill="var(--bg)" rx="8"/>
-      ${pts.map(c => { const s = dueState(c);
+      ${pts.map(c => { const s = mapStateOf(c);
       return `<g data-go="${esc(c.id)}" style="cursor:pointer"><circle cx="${x(c.lng)}" cy="${y(c.lat)}" r="${s === 'late' ? 12 : 8}" fill="${color(s)}" fill-opacity=".85" stroke="var(--surface)" stroke-width="2"/>
         <text x="${x(c.lng) + 15}" y="${y(c.lat) + 4}" fill="var(--fg)" font-size="12" font-weight="700">${esc(c.name)}</text></g>`; }).join('')}
-      </svg><div class="legend"><span style="--c:var(--paddy)">已排定</span><span style="--c:var(--turmeric)">今天該去</span><span style="--c:var(--chili)">逾期（大圓點）</span><span style="--c:#9a9a9a">暫停／已結束<span class="my">ခေတ္တရပ်／စာရင်းပိတ်ပြီး</span></span></div></div>
+      </svg><div class="legend"><span style="--c:var(--chili)">逾期或太久沒去（大圓點）<span class="my">ရက်ကျော် သို့မဟုတ် မသွားဖြစ်သည်မှာ ကြာပြီ (အစက်ကြီး)</span></span><span style="--c:var(--turmeric)">今天該去、快該回訪<span class="my">ယနေ့ သွားရမည်၊ ပြန်သွားရန် နီးပြီ</span></span><span style="--c:var(--paddy)">其他<span class="my">အခြား</span></span><span style="--c:#9a9a9a">暫停／已結束<span class="my">ခေတ္တရပ်／စာရင်းပိတ်ပြီး</span></span></div></div>
       <ul class="list" style="margin-top:10px">${pts.map(c => `<li><b><a href="javascript:void 0" data-go="${esc(c.id)}">${esc(c.name)}</a></b>・${esc(regionBi(c.area || ''))}　<a href="https://www.google.com/maps/search/?api=1&query=${c.lat}`
         + `,${c.lng}" target="_blank" rel="noopener">用 Google 地圖導航 ↗</a></li>`).join('')}</ul>`;
   }
@@ -3236,13 +3312,14 @@
     const staff = d.staffList || []; // [{ account, name }]：用帳號派，同名也分得出來（R4-04）
     const bosses = isGM() ? (d.bossList || []) : [];
     const isBossAcct = acct => bosses.some(b => b.account === acct);
-    const farmers = d.customers.filter(c => (c.type || '農民') === '農民' && c.status !== '已結束').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const taskCusts = d.customers.filter(c => c.status !== '已結束').sort((a, b) => String(a.name).localeCompare(String(b.name))); // 農民、盤商、種子商都能派
     const allCust = d.customers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
     // 原本一打開就選好名單第一位，忘了改就派給別人。兩位以上要自己選；只有一位照舊先選好。
     //   別頁帶過來、打到一半放回來的人照樣先選好；那個人已經不在名單（停用）就當成還沒選（第29任，人性化 A8）
     const people = staff.concat(bosses), mustPick = people.length >= 2;
     const f = state.tf || (state.tf = { staff: '', cid: '', text: '' });
     if (!people.some(person => person.account === f.staff)) f.staff = people.length === 1 ? people[0].account : '';
+    dropGoneTaskCust();
     const toBoss = isBossAcct(f.staff);
     const openOf = acct => tasks.filter(t => t.status === '待辦' && t.account === acct);
     // 主管自己的任務（總經理派的）：放最上面，按「完成了」
@@ -3253,19 +3330,22 @@
         <span class="sub">${esc(t.by || '')} ${esc(String(t.at).slice(5, 16))} 派／ပေး</span></span><button class="btn" type="button" data-mytaskdone="${esc(t.id)}">完成了</button></li>`).join('') || '<li class="empty">沒有任務</li>'}</ul>` : '';
     const opt = s => `<option value="${esc(s.account)}"${f.staff === s.account ? ' selected' : ''}>${esc(s.name)}（${esc(s.account)}）</option>`;
     const custSel = mustPick && !f.staff
-      ? '<select id="tFarmer" aria-label="哪一位農民／ဘယ်လယ်သမားလဲ" disabled><option value="">先選派給誰／တာဝန်ပေးမယ့်သူကို အရင်ရွေးပါ</option></select>'
+      ? '<select id="tFarmer" aria-label="哪一位客戶（可以不選）／ဘယ်ဖောက်သည်လဲ (မရွေးလည်း ရသည်)" disabled><option value="">先選派給誰／တာဝန်ပေးမယ့်သူကို အရင်ရွေးပါ</option></select>'
       : toBoss
       ? `<select id="tFarmer" aria-label="哪一位客戶（可以不選）／ဘယ်ဖောက်သည်လဲ (မရွေးလည်း ရသည်)"><option value="">— 不指定客戶／ဖောက်သည် မရွေး —</option>${allCust.map(c => `<option value="${esc(c.id)}"${f.cid === c.id ? ' selected' : ''}`
         + `>${esc(c.name)}${esc(sameNameNo(c))}｜${esc(kindBi(c.kind || c.type || '農民'))}${c.area ? '｜' + esc(regionBi(c.area)) : ''}</option>`).join('')}</select>`
       : (() => {
-        // 0.4.94（第11任第五輪 7）：選了業務後，他自己負責的農民排前面（分兩組）
         const selName = ((staff.find(s => s.account === f.staff) || {}).name) || '';
         const fo = c => `<option value="${esc(c.id)}"${f.cid === c.id ? ' selected' : ''}>${esc(c.name)}${esc(sameNameNo(c))}${c.area ? '｜' + esc(regionBi(c.area)) : ''}${c.staff ? '（' + staffTag(c.staff) + '）' : ''}</option>`;
-        // 第24任 第七批設計版 J：選了業務後只列他負責的農民（原本其他人的也列在後面，名單太長）
-        const own = selName ? farmers.filter(c => c.staff === selName) : farmers;
-        const pre = f.cid && own.indexOf(farmers.find(c => c.id === f.cid)) < 0 ? farmers.find(c => c.id === f.cid) : null; if (pre) own.push(pre); // 第26任 低風險修正3①：從可疑拜訪「派任務追問」帶過來的客戶不是這位業務負責的 → 也列進選單（原本選單空白、送出說「請選一位農民」）
-        return `<select id="tFarmer" aria-label="哪一位農民／ဘယ်လယ်သမားလဲ"><option value="">${own.length ? '— 不指定農民（一般任務）—／— လယ်သမား မသတ်မှတ်ပါ（သာမန် လုပ်ငန်း）—' :'（這位業務沒有負責的農民）／（ဤဝန်ထမ်းတွင် တာဝန်ယူသော လယ်သမား မရှိပါ）'}</option>`
-          + own.map(fo).join('') + '</select>';
+        // 第24任 第七批設計版 J：選了業務後只列他負責的客戶（原本其他人的也列在後面，名單太長）
+        const own = selName ? taskCusts.filter(c => c.staff === selName) : taskCusts.slice();
+        const pre = f.cid && !own.some(c => c.id === f.cid) ? taskCusts.find(c => c.id === f.cid) : null; if (pre) own.push(pre); // 第26任 低風險修正3①：從可疑拜訪「派任務追問」帶過來的客戶不是這位業務負責的 → 也列進選單（原本選單空白、派不出去）
+        const group = type => { // 盤商、種子商另外一組，跟農民同名也不會選錯
+          const list = own.filter(c => (c.type || '農民') === type);
+          return list.length ? `<optgroup label="${esc(kindBi(type))}">${list.map(fo).join('')}</optgroup>` : '';
+        };
+        return `<select id="tFarmer" aria-label="哪一位客戶（可以不選）／ဘယ်ဖောက်သည်လဲ (မရွေးလည်း ရသည်)"><option value="">${own.length ? '— 不指定客戶（一般任務）—／— ဖောက်သည် မသတ်မှတ်ပါ (သာမန် လုပ်ငန်း) —' : '（這位業務沒有負責的客戶）／(ဤဝန်ထမ်းတွင် တာဝန်ယူသော ဖောက်သည် မရှိပါ)'}</option>`
+          + ['農民', '盤商', '種子商'].map(group).join('') + '</select>';
       })();
     const pickFirst = mustPick ? `<option value=""${f.staff ? '' : ' selected'}>請選擇派給誰／တာဝန်ပေးမယ့်သူ ရွေးပါ</option>` : '';
     const form = staff.length || bosses.length ? `<h3>派出任務</h3>${leftHtml()}<form class="taskform" id="taskForm">
@@ -3310,9 +3390,11 @@
       // 0.4.85 高2（第11任 0.4.84 清單）：keep() 原本整個換掉 state.tf，送出時第一步就呼叫 → rid、ridKey 被清，斷線後再按每次都是新代號（後台認不出、派成兩條）
       // → 只更新三個欄位，送出代號和追問的那幾格都留著（內容改了，stampRid 會換新代號）
       const keep = () => {
-        state.tf = Object.assign({}, state.tf, { staff: $('tStaff').value, cid: $('tFarmer').value, text: $('tText').value });
+        state.tf = Object.assign({}, state.tf, { staff: $('tStaff').value, cid: $('tFarmer').value, text: $('tText').value, lastSent: false });
         keepTaskDraft();
       };
+      // 「示範甲已結案，不能再派」講的是上一位：改選別人就收掉，不然會看成新選的這位不能派
+      $('tFarmer').addEventListener('input', () => { if (state.taskGone && state.taskMsg === state.taskGone) $('tMsg').textContent = state.taskMsg = state.taskGone = ''; });
       ['tFarmer', 'tText'].forEach(id => $(id).addEventListener('input', keep));
       // 換對象（業務 ↔ 主管）時客戶選單不一樣，重畫；原本選的客戶清掉
       $('tStaff').addEventListener('change', () => { keep(); state.tf.cid = ''; keepTaskDraft(); state.taskMsg = ''; render(); });
@@ -3321,7 +3403,7 @@
         keep();
         if (!state.tf.staff) { warnForm($('tMsg'), '還沒選派給誰，請先選一位業務／တာဝန်ပေးမယ့်သူ မရွေးရသေးပါ၊ ဝန်ထမ်း တစ်ဦး အရင်ရွေးပါ', $('tStaff')); return; }
         const toBoss = isGM() && (state.data.bossList || []).some(b => b.account === state.tf.staff);
-        // 第28任 2026-11-19 董事長：派給業務也可以不選農民（一般任務），原本這裡擋「請選一位農民」
+        // 第28任 2026-11-19 董事長：派給業務也可以不選客戶（一般任務）
         if (!state.tf.text.trim()) { warnForm($('tMsg'), '請填任務內容／လုပ်ငန်း အကြောင်းအရာ ဖြည့်ပါ', $('tText')); return; }
         const person = (state.data.staffList || []).concat(state.data.bossList || []).find(one => one.account === state.tf.staff) || {};
         const sentTo = person.name ? '已派出給 ' + person.name : '已派出'; // 寫出派給誰，派錯人當場看得出來
@@ -3332,17 +3414,19 @@
         markAsked(state.tf);
         keepTaskDraft(); // 送出代號先記下：斷線後重新整理再派一次，也不會變兩條
         let r;
-        // 第26任 老闆裁定「只給現任負責人看」：一般農民任務只能派給負責業務；審核卡帶過來的追問（seenVid）帶 ask，後台准派給拜訪的那位業務
+        // 第26任 老闆裁定「只給現任負責人看」：綁了客戶的任務只能派給負責業務；審核卡帶過來的追問（seenVid）帶 ask，後台准派給拜訪的那位業務
         // 抓BUG第3輪 主管組1：追問帶到任務頁後主管換了業務／農民（改派別的事），原本照樣帶 ask、還把那筆可疑拜訪標「看過」
         //   → 業務和農民都還是追問帶來的那一組才算追問
         const sent = Object.assign({}, state.tf); // 送出的這一條：等的時候主管可能已經在打下一條，結果回來只能動這一條的東西（第30任 整批審查）
         const isAsk = !!(sent.seenVid && sent.staff === sent.askStaff && sent.cid === sent.askCid);
         const payload = { action: 'taskAdd', staff: sent.staff, cid: sent.cid, text: sent.text.trim(), rid: sent.rid, ask: isAsk, vid: isAsk ? sent.seenVid : '' };
+        state.taskSending = true;
         try { r = await withBusy($('tAdd'), '正在派出…', () => api(payload)); } catch (e) { r = { ok: false, message: TASK_OFFLINE_TEXT }; }
+        finally { state.taskSending = false; }
         if (r.ok) {
           setData({ tasks: r.tasks });
           finishDraft('task', sent);
-          if (taskContent(state.tf) === sent.ridKey) Object.assign(state.tf, { text: '', rid: '', ridKey: '' }); // 框裡還是它才清，打好的下一條留著（抓BUG第26輪 主管8，第29任）
+          if (taskContent(state.tf) === sent.ridKey) Object.assign(state.tf, { text: '', rid: '', ridKey: '', lastSent: true }); // 框裡還是它才清，打好的下一條留著（抓BUG第26輪 主管8，第29任）
           forgetTaskRid(sent.rid);
           if (leftOf(sent.rid)) settleLeftTask(sent, r); // 上面「還沒派成」那一條就是它（在框裡又打了一次一樣的）
           state.taskMsg = toBoss ? sentTo + '（主管打開主管網頁「任務」就會看到）／' + (person.name || sent.staff) + ' ကို တာဝန်ပေးပြီးပါပြီ (မန်နေဂျာသည် မန်နေဂျာ ဝဘ် 「လုပ်ငန်း」 ကို ဖွင့်လျှင် မြင်ရမည်)'
@@ -4306,8 +4390,29 @@
       admDrawCustomers(); // 每次重畫後清單是新的元素，要當下再找
     });
   }
+  const NOT_SAVED = '沒有存成功，請再試一次／မသိမ်းနိုင်ပါ၊ ထပ်စမ်းပါ';
+  /** 正在存「已處理」的：試算表列號 → 要改成打勾還是沒打勾。清單中途重畫，這幾筆照樣停在他按的樣子 */
+  const savingErrors = new Map();
+  /** 手上這份清單不能用了：丟掉，下一次畫面就重讀。正在路上的那一份也不要（turn 對不上） */
+  function dropErrorList() {
+    Object.assign(state, { errs: null, errsLoading: false, errMsg: '', errTurn: (state.errTurn || 0) + 1 });
+  }
+  /**
+   * 手上這份清單舊了：打開以後又發生新的、別的主管勾掉或取消了哪一筆（幾天前的都算）、自己勾的那筆其實存到了只是回答沒收到。
+   * 後台把全部還沒處理的錯誤算成一個檢查碼（errSum，像對帳的總和）。清單記著讀到當時的那一個，自己勾好一筆就跟著加減（ownTick）；
+   * 兩邊不一樣就是舊了。舊後台不帶檢查碼：照原本的，不自己換清單
+   */
+  function errorListBehind() {
+    return state.errs.errSum !== undefined && state.errs.errSum !== (Number(state.data.errSum) || 0);
+  }
+  /** 自己勾好（或取消）一筆：清單上那一筆改成新的樣子，手上的檢查碼減掉（或加回）它的記號，才不會把自己剛做的事當成別人改的 */
+  function ownTick(item, done) {
+    if (item.done === done) return; // 清單是存好以後才讀的，已經是新的樣子
+    item.done = done;
+    if (state.errs.errSum !== undefined) state.errs.errSum = (state.errs.errSum + (done ? -item.mark : item.mark)) >>> 0;
+  }
   function renderErrors() {
-    const e = state.errs;
+    const e = state.errs, openErrors = state.errOpen || {};
     if (!e) { if (!state.errsLoading) loadErrors(); return '<p class="sub">讀取中…<span class="my">ဖတ်နေသည်</span></p>'; }
     if (!e.ok) return `<p class="empty">${esc(e.message || '讀取失敗／ဖတ်ရှုမှု မအောင်မြင်')}</p><button class="btn" type="button" id="errReload">重新讀取<span class="my">ပြန်လည်ရယူ</span></button>`;
     const f = state.ef || (state.ef = { open: true, env: '' });
@@ -4320,37 +4425,51 @@
         + `
       　<button class="btn" type="button" id="errReload">重新讀取<span class="my">ပြန်လည်ရယူ</span></button></p>
       <p class="${msgClass(state.errMsg)}" aria-live="polite">${esc(state.errMsg || '')}</p>`;
-    const rows = list.map(x => `<li><label class="errchk"><input type="checkbox" data-errdone="${x.row}" data-key="${esc(x.key)}"${x.done ? ' checked' : ''}${e.hasDone ? '' : ' disabled'}`
+    const ticked = x => (savingErrors.has(x.row) ? savingErrors.get(x.row) : x.done);
+    const openId = x => x.row + '|' + x.key; // 內容完全一樣的兩筆 key 也一樣：只用 key 認，點開一筆會兩筆一起打開
+    const rows = list.map(x => `<li><label class="errchk"><input type="checkbox" data-errdone="${x.row}" data-key="${esc(x.key)}"${ticked(x) ? ' checked' : ''}${e.hasDone && !savingErrors.has(x.row) ? '' : ' disabled'}`
       + `> 已處理<span class="my">ဖြေရှင်းပြီး</span></label>
       <b>${x.job ? wordHtml(x.job) : esc('（沒寫工作）／（လုပ်ငန်း မရေးထားပါ）')}</b>｜${esc(String(x.time).slice(0, 16))}${x.env ? ' <span class="pill' + (x.env === '測試' ? '' : ' p-yel') + '">' + wordHtml(x.env) + '</span>' : ''}`
         + `${x.target ? '｜<span class="sub">' + esc(x.target) + '</span>' : ''}
-      <details class="errdet"><summary>${esc(x.msg.slice(0, 60))}${x.msg.length > 60 ? '…' : ''}</summary><span class="sub pre">${esc(x.msg)}</span></details></li>`).join('');
+      <details class="errdet" data-errkey="${esc(openId(x))}"${openErrors[openId(x)] ? ' open' : ''}><summary>${esc(x.msg.slice(0, 60))}${x.msg.length > 60 ? '…' : ''}</summary><span class="sub pre">${esc(x.msg)}</span></details></li>`).join('');
     return head + `<ul class="list">${rows || '<li class="empty">沒有符合的錯誤紀錄<span class="my">ကိုက်ညီသော အမှား မှတ်တမ်း မရှိပါ</span></li>'}</ul></section>`;
   }
   async function loadErrors() {
     state.errsLoading = true;
+    const turn = state.errTurn || 0;
     let r;
     try { r = await api({ action: 'errors', limit: 100 }); } catch (e) { r = { ok: false, message: '連不上伺服器，請按重新讀取／ဆာဗာနှင့် ချိတ်မရပါ၊ 「ပြန်လည်ရယူ」 ကို နှိပ်ပါ' }; }
+    if ((state.errTurn || 0) !== turn) return; // 已經改成重讀、或登出換人了
     state.errsLoading = false;
     // 登入過期：原本什麼都不做，畫面一直停在「讀取中…」→ 跟工作進度一樣回登入頁、說明原因（第29任，人性化 A9）
     if (r && (r.code === 'BAD_LOGIN' || r.code === 'NOT_BOSS')) { logout(); showLogin(r.message || '登入過期了，請重新登入／ဝင်ရောက်မှု သက်တမ်းကုန်ပြီ၊ ပြန်ဝင်ပါ'); return; }
+    if (r && r.ok && r.at < state.errCountAt) { loadErrors(); return; } // 讀的時候剛好存好一筆「已處理」：這份是存以前的，再讀一次
+    takeErrorCount(r);
     state.errs = r && r.ok ? r : { ok: false, message: (r && r.message) || '讀取失敗／ဖတ်ရှုမှု မအောင်မြင်' };
     if (state.tab === 'errors') render();
   }
   function bindErrors() {
-    const rl = $('errReload'); if (rl) rl.addEventListener('click', () => { state.errs = null; state.errMsg = ''; render(); });
+    const rl = $('errReload'); if (rl) rl.addEventListener('click', () => { dropErrorList(); render(); });
+    $('panel').querySelectorAll('[data-errkey]').forEach(box => box.addEventListener('toggle', () => { state.errOpen = Object.assign({}, state.errOpen, { [box.dataset.errkey]: box.open }); })); // 打開看的那筆，重畫以後照樣打開
     const op = $('errOpen'); if (op) op.addEventListener('change', () => { state.ef.open = op.checked; render(); });
     const ev = $('errEnv'); if (ev) ev.addEventListener('change', () => { state.ef.env = ev.value; render(); });
     $('panel').querySelectorAll('[data-errdone]').forEach(cb => cb.addEventListener('change', async () => {
       const row = Number(cb.dataset.errdone), done = cb.checked;
       cb.disabled = true;
+      savingErrors.set(row, done);
       let r;
       try { r = await api({ action: 'errorDone', row, key: cb.dataset.key, done }); } catch (e) { r = { ok: false, message: '連不上伺服器，不確定有沒有存到。請再勾一次，重複勾沒有關係／ဆာဗာနှင့် ချိတ်ဆက်၍ မရပါ၊ သိမ်းပြီးပြီလား မသေချာပါ။ နောက်တစ်ကြိမ် အမှန်ခြစ် ထပ်ခြစ်ပါ၊ ထပ်ခြစ်မိလည်း ကိစ္စမရှိပါ။' }; }
-      const it = state.errs && state.errs.errors && state.errs.errors.find(x => x.row === row);
-      if (r && r.ok && it) { it.done = done; state.errMsg = done ? '已標「已處理」／「ဖြေရှင်းပြီး」 ဟု မှတ်ပြီး' : '已取消「已處理」／「ဖြေရှင်းပြီး」 ပယ်ဖျက်ပြီး'; }
-      else { state.errMsg = '⚠ ' + ((r && r.message) || '沒有存成功，請再試一次／မသိမ်းနိုင်ပါ၊ ထပ်စမ်းပါ'); if (r && r.code === 'CHANGED') state.errs = null; }
-      render();
-      showTip(state.errMsg);
+      savingErrors.delete(row);
+      takeErrorCount(r);
+      const it = state.errs && state.errs.errors && state.errs.errors.find(x => x.row === row && x.key === cb.dataset.key);
+      if (r && r.ok) { if (it) ownTick(it, done); state.errMsg = done ? '已標「已處理」／「ဖြေရှင်းပြီး」 ဟု မှတ်ပြီး' : '已取消「已處理」／「ဖြေရှင်းပြီး」 ပယ်ဖျက်ပြီး'; }
+      else if (r && r.code === 'CHANGED') { state.errs = null; state.errMsg = '⚠ ' + NOT_SAVED; } // 清單馬上自己重讀，不必叫他按「重新整理」，看著新清單再勾一次就好
+      else { state.errMsg = '⚠ ' + ((r && r.message) || NOT_SAVED); }
+      const said = state.errMsg, env = (state.ef || {}).env;
+      // 眼前（照選的環境）都勾完、存好了，清單舊了、或紅點算到的還有放不下的（more），就再拿一次
+      if (state.errs && state.errs.ok && !savingErrors.size && (errorListBehind() || state.errs.more) && !state.errs.errors.some(x => !x.done && (!env || x.env === env))) { dropErrorList(); state.errMsg = said; }
+      if (state.tab === 'errors' || state.tab === 'moremenu') render(); // 人已經去別頁：不要重畫，他可能正在打字
+      showTip(said);
     }));
   }
 
@@ -4517,11 +4636,9 @@
 
   const VISIT_TABLE_MAX = 500; // 後台 bossData_ 的 visits 只回最近 500 筆（Code.gs slice(-500)），兩邊要一起改
   function renderTable() {
-    const rows = (typeof hideTest === 'function' ? hideTest(state.data.visits) : state.data.visits).slice().sort((a, b) => b.time.localeCompare(a.time)); // 第24任 第七批 E：測試帳號預設不列
-    // 0.4.85 中6：後台只給最近 500 筆（slice(-500)）→ 滿 500 筆時說清楚，不讓主管以為全部都在這裡
-    // 看後台給了幾筆，不是看畫面剩幾筆：測試資料藏起來以後會少於 500，提示原本就不見了（第30任，抓BUG第32輪）
-    const capNote = state.data.visits.length >= (state.data.visitMax || VISIT_TABLE_MAX) ? `<p class="sub">只顯示最近 ${VISIT_TABLE_MAX} 筆${byRole('，更早的請看客戶履歷或開試算表<span class="my">နောက်ဆုံး ' + VISIT_TABLE_MAX + ' ခုသာ ပြထားသည်၊ ပိုစောသည်များကို ဖောက်သည် မှတ်တမ်း သို့မဟုတ် Sheet တွင် ကြည့်ပါ', '，更早的請看客戶履歷<span class="my">နောက်ဆုံး ' + VISIT_TABLE_MAX + ' ခုသာ ပြထားသည်၊ ယခင် သွားရောက်မှုများကို ဖောက်သည် မှတ်တမ်းတွင် ကြည့်ပါ')}</span></p>` : '';
-    return capNote + `<div class="tbl"><table><thead><tr><th>拜訪時間</th><th>客戶</th><th>業務</th><th>作物狀況</th><th>問題</th><th>下一步</th><th>狀態</th></tr></thead><tbody>
+    const rows = (typeof hideTest === 'function' ? hideTest(state.data.visits) : state.data.visits).filter(v => !state.vstaff || v.staff === state.vstaff).sort((a, b) => b.time.localeCompare(a.time)); // 第24任 第七批 E：測試帳號預設不列；剛才點了哪位業務就只列他的
+    const chip = vstaffChip();
+    return visitCapNote() + (chip ? `<div class="vtools">${chip}</div>` : '') + `<div class="tbl"><table><thead><tr><th>拜訪時間</th><th>客戶</th><th>業務</th><th>作物狀況</th><th>問題</th><th>下一步</th><th>狀態</th></tr></thead><tbody>
       ${rows.map(v => `<tr><td data-label="拜訪時間／သွားရောက်သည့်အချိန်">${esc(v.time)}</td><td data-label="客戶／ဖောက်သည်"><a href="javascript:void 0" data-go="${esc(v.cid)}`
         + `">${esc(v.name)}</a></td><td data-label="業務／ဝန်ထမ်း">${staffTag(v.staff)}</td><td data-label="作物狀況／သီးနှံ အခြေအနေ">${esc(v.crop || v.summary || '—')}</td><td data-label="問題／ပြဿနာ">${esc(v.issue || '—')}`
         + `</td><td data-label="下一步／နောက်တစ်ဆင့်">${esc(v.next || '—')}</td><td data-label="狀態／အခြေအနေ"><span>${wordHtml(v.status)}</span></td></tr>`).join('') || '<tr><td colspan="7" class="empty">還沒有拜訪紀錄<span class="my">မှတ်တမ်း မရှိသေး</span></td></tr>'}

@@ -2031,16 +2031,18 @@
   }
   /** 0.4.82 左欄「我負責的客戶」：五類（分類同月分工作進度 mineGroupOf），列「名字｜客戶編號｜鎮・村」，點一位開那位的田間打卡（openFromList 鎖類別） */
   const TODO_GROUPS = [['一般農民', 'ပုံမှန် လယ်သမား'], ['試作農民', 'နှိုင်းယှဉ် လယ်သမား'], ['推廣農民', 'စံပြ လယ်သမား'], ['盤商', 'ကုန်သည်'], ['種子商', 'မျိုးစေ့ဆိုင်']];
+  /** 這筆傳上去以後，手機又跟後台拿過名單（listAt）：這筆的事聽後台的，被刪、被改都算進去了，不要再拿手機裡的蓋過去 */
+  const inServerList = (visit, listAt) => visit.status === 'uploaded' && Number(visit.uploadedAt) < (Number(listAt) || 0);
   /** 0.5.26（客戶：盤商、種子商「已簽約顯示已簽約，沒簽約用紅字寫沒簽約」）：清單裡的盤商、種子商都還在往來（主管確認簽約後客戶就結束、不在清單）
    *  → 這支手機送過「已簽約」的標「簽約待主管確認」（橘字），其他標「沒簽約」（紅字）。第24任起以後台的 signWait 為準（主管退回的變回「沒簽約」） */
   function dealerSignTag(f) {
     if (!f || (f.type !== '盤商' && f.type !== '種子商')) return '';
     // 0.5.26 第24任：後台有帶 signWait（true／false）就以後台為準——手機已上傳的拜訪 7 天後會刪掉，原本只看手機紀錄，主管 7 天沒確認就變回「沒簽約」；
     //   主管退回的，後台回 false → 不再一直標待確認。手機紀錄只補後台還不知道的：還沒上傳、或上傳時間比這份後台資料（首頁 syncedAt，同一次寫入）晚的
-    const srv = typeof f.signWait === 'boolean', at = Number(state.homeSyncedAt) || 0;
+    const srv = typeof f.signWait === 'boolean';
     // 抓BUG第1輪（小助手2）：後台拒收的拜訪（status rejected，格式錯等，永遠留在手機不重送）、客戶已被刪（missingCustomer，結案沒收）都不算送過簽約——
     //   原本 rejected 不是 uploaded → 一律當「後台還不知道」→ 永遠標「已簽約（待主管確認）」，連主管退回的紅字也被蓋掉
-    const newer = v => v.status !== 'rejected' && !v.missingCustomer && (!srv || v.status !== 'uploaded' || !(Number(v.uploadedAt) < at));
+    const newer = v => v.status !== 'rejected' && !v.missingCustomer && (!srv || !inServerList(v, state.homeSyncedAt));
     // 0.5.26 抓BUG 中2-B：後台沒收的（closingDropped，例如不是負責業務）不算送過簽約
     const sent = f.signWait === true || (state.myVisitList || []).some(v => v && !v.closingDropped && (v.farmerId === f.id || (f.tempId && v.farmerId === f.tempId)) && v.closing && typeof v.closing === 'object' && v.closing.outcome === '簽約' && newer(v));
     // 第24任（董事長「已簽約顯示已簽約，沒簽約用紅字寫沒簽約」）：字改「已簽約（待主管確認）」；主管確認後客戶結束、不在清單
@@ -3006,7 +3008,7 @@
 
   // 業務BUG#1（2號小助手 2026-11-12）：換農民時上一位的打字、照片、錄音、種植失敗會留著，存檔就記到新農民身上
   const FAIL_IDS = ['fWeather', 'fTemp', 'fFert', 'fWater', 'fPest', 'fPestNote', 'fReason'];
-  const visitDirty = () => !!(state.photos.length || state.busyPhotos || state.audio || state.rec || state.recBusy || $('note').value.trim() || $('plantFail').checked || ['cmpNote1', 'cmpNote2', 'cmpCo'].some(id => String(($n(id) || {}).value || '').trim())); // 0.4.87 高2：錄音處理中也算
+  const visitDirty = () => !!(state.photos.length || state.busyPhotos || state.audio || state.rec || state.recBusy || $('note').value.trim() || $('plantFail').checked || ['cmpNote1', 'cmpNote2'].some(id => String(($n(id) || {}).value || '').trim()) || cmpCompanyTyped()); // 0.4.87 高2：錄音處理中也算
   /** 業務BUG#5：返回首頁前要確認的「填了東西」——除了照片錄音打字，還有沒見到匯報、新客戶資料、結案欄位、盤商結案說明、價格、試作表單 */
   const filled = id => { const e = $n(id); return e.type === 'checkbox' ? !!e.checked && !e.disabled : !!String((e.value) || '').trim(); }; // 0.4.75 勾選框看有沒有勾（value 永遠是 on）；抓BUG第18輪 手機4：程式自己打勾又停用的（已簽約鎖住、結案分頁固定勾）不算業務有填
   // 結案七欄＋盤商結案說明（formDirty、換客戶共用）；2號 0.4.70 低3（第8任）：漏了結案地區 cRegion、洽談結果 dcOutcome（兩個下拉，預設空白、不會自動帶值）
@@ -3105,6 +3107,7 @@
       $('profileTitle').textContent = '客戶資料（點開可修改）／ဖောက်သည် အချက်အလက် (နှိပ်ပြီး ပြင်နိုင်)';
     }
     fillVarieties();
+    fillCmpCompany(val);
     renderFarmerInfo(val); // 第28任：搜尋框正下方先列農民詳細資料
     renderProgress(val); // 0.4.35 選了農民就跳出他之前的進度
     // 0.4.73 董事長「結案要有之前的照片、留言、錄音、地址、詳細過往失敗成功的紀錄」：結案畫面選了農民就列過往紀錄
@@ -5015,14 +5018,51 @@
     $('note').value = [sec('自己', '自己的', v('cmpNote1')), sec('別家', '別間公司' + (v('cmpCo') ? '：' + v('cmpCo') : ''), v('cmpNote2'))].filter(Boolean).join('\n');
     state.cmpLast = $('note').value;
   }
+  let cmpHintShown = false; // 「先帶上次寫的名字」那句現在有沒有出現；沒用到這個功能的人，那一格完全不碰
   function paintCmp() {
     const box = $n('cmpBox'), on = cmpOn();
     box.hidden = !on;
     const mb = $n('meetBody'); if (mb.classList) mb.classList.toggle('cmp', on);
     if (!on || !box.querySelectorAll) return;
+    const hint = !!(state.cmpAuto && $n('cmpCo').value === state.cmpAuto.company);
+    if (hint !== cmpHintShown) $n('cmpCoHint').hidden = !(cmpHintShown = hint);
     box.querySelectorAll('[data-cmpn]').forEach(el => { const n = (state.photos || []).filter(p => p.group === el.dataset.cmpn).length; el.textContent = n ? `已有 ${n} 張／${n} ပုံ ရှိပြီ` : '還沒有照片／ဓာတ်ပုံ မရှိသေးပါ'; });
   }
+  /** 別間公司那一格是業務自己打的（程式先帶好、他沒改的不算，換農民時不用問「剛剛的會清掉」） */
+  function cmpCompanyTyped() {
+    const company = String($n('cmpCo').value || '').trim();
+    return !!company && !(state.cmpAuto && company === state.cmpAuto.company);
+  }
+  /**
+   * 把「上次寫的」放進別間公司那一格；業務已經自己打了別的就不動它。上一位帶好的名字換人時也在這裡換掉。
+   * 同一位會重跑好幾次（換類別、剛同步完）：業務自己清空的，不要又填回去
+   */
+  function putCmpCompany(cid, company) {
+    const auto = state.cmpAuto, box = $n('cmpCo');
+    if (cmpCompanyTyped() || (!auto && !company)) return;
+    if (auto && auto.cid === cid && !box.value) return;
+    box.value = company;
+    state.cmpAuto = company ? { cid, company } : null;
+    paintCmp();
+  }
+  /**
+   * 對照農民：別間公司的名字先帶上次寫的，業務可以改。
+   * 後台名單帶來的（cmpCo）跟手機裡後台還不知道的那幾筆，看哪一筆比較晚去就用哪一筆：
+   * 照片多、一直傳不上去的那筆可能比後台的還舊，不能看到「還沒上傳」就當成最新的
+   */
+  async function fillCmpCompany(cid) {
+    const shown = (state.allCustomers || []).find(f => f.id === cid) || {};
+    putCmpCompany(cid, String(shown.cmpCo || ''));
+    if (!cid || cid === '__new' || (state.cat !== '試作' && shown.kind !== '試作農民')) return;
+    const companyOf = v => (/^【別間公司：([^】]+)】/m.exec(String(v.text || '')) || ['', ''])[1].trim();
+    const [visits, farmers, home] = await Promise.all([progressLocalVisits(cid), Store.getMeta('farmers'), Store.getMeta('home')]);
+    if ($('farmer').value !== cid) return; // 等的時候已經換人
+    const customer = (farmers || []).find(f => f && f.id === cid) || shown; // 名單和它的時間要同一份：停在打卡頁時，畫面上那份可能比較舊
+    const mine = visits.filter(v => v.status !== 'rejected' && companyOf(v) && !inServerList(v, (home || {}).syncedAt)).sort((a, b) => queueMs(b) - queueMs(a))[0];
+    putCmpCompany(cid, mine && queueMs(mine) > (Number(customer.cmpAt) || 0) ? companyOf(mine) : String(customer.cmpCo || ''));
+  }
   function clearCmp() {
+    if (state.cmpAuto) state.cmpAuto = null;
     ['cmpNote1', 'cmpNote2', 'cmpCo'].forEach(id => { const e = $n(id); if (e) e.value = ''; });
     state.photoGroup = '';
     state.cmpLast = '';
@@ -6007,11 +6047,12 @@
     const qcfg = (await Store.getMeta('config')) || {};
     const all = (await Store.allVisits()).filter(v => !v.account || !qcfg.account || v.account === qcfg.account).sort((a, b) => queueMs(b) - queueMs(a)); // 提交前審查 Q5：照顯示的時間排
     const pending = all.filter(v => v.status === 'pending');
-    const rejected = all.filter(v => v.status === 'rejected').length;
+    const needRedo = v => v.status === 'rejected' && !v.putAway; // putAway：業務說已經重新打卡，不再提醒
+    const rejected = all.filter(needRedo).length;
     const ticks = (await mineTicks()).length; // 只算自己帳號的打勾（自行審查 S1）
     const left = [pending.length ? `${pending.length} 筆拜訪` : '', ticks ? `${ticks} 個任務打勾` : ''].filter(Boolean).join('、');
     $('pendingCount').textContent = (left ? `還有 ${left}沒上傳／မတင်ရသေး ${pending.length + ticks} ကျန်ရှိသည်` : '全部都上傳了／အားလုံး တင်ပြီး') + (rejected ? `（另有 ${rejected}`
-      + ` 筆被拒，請洽主管／နောက်ထပ် ${rejected} ခု ပယ်ခံရ၊ မန်နေဂျာကို မေးပါ）` : '');
+      + ` 筆被拒，原因寫在那一筆下面／နောက်ထပ် ${rejected} ခု ပယ်ခံရ၊ အကြောင်းရင်းကို ထိုမှတ်တမ်း တစ်ခုစီ၏ အောက်တွင် ရေးထားသည်）` : '');
     $('pendingCount').className = 'count ' + (left ? 'wait' : 'ok');
     if (typeof paintStoreWarn === 'function') paintStoreWarn(pending.length + ticks); // 第24任 必改第二批②（舊測試只抽 renderQueue 出來跑）
     // 同一個狀態也放在首頁最上面，隨時看得到（優化 2）
@@ -6024,10 +6065,10 @@
       // 緬文自己一行：跟中文排同一行的話牌子會變寬，360 寬的手機把旁邊的「田間打卡」擠成一個字一行（第30任 程式審查）
       hw.innerHTML = left ? `⏳ ${pending.length + ticks} 筆沒上傳<span class="my">မတင်ရသေး</span>` : rejected ? `⚠ ${rejected} 筆被拒<span class="my">ပယ်ခံရ</span>` : '';
     } // 第24任 第六批①
-    $('queueList').innerHTML = all.filter((v, i) => i < 12 || v.status === 'rejected').map(v => { // 第28任：被拒的就算比較舊也列出來（要看得到原因）
+    $('queueList').innerHTML = all.filter((v, i) => i < 12 || needRedo(v)).map(v => { // 第28任：被拒的就算比較舊也列出來（要看得到原因）
       const d = new Date(queueMs(v) + 390 * 60000); // 0.5.16 第2輪 低：緬甸時間（下面用 getUTC*），手機時區不是緬甸也不會差一天；第29任 時間不符調查 M5：加上存檔時的時差，跟後台記的拜訪時間一樣
       const tag = v.status === 'uploaded' ? '<span class="pill ok">已上傳 တင်ပြီး</span>'
-        : v.status === 'rejected' ? '<span class="pill late">被拒 ပယ်ခံရ</span>' : '<span class="pill wait">等上傳 စောင့်နေ</span>';
+        : v.putAway ? '<span class="pill">已收起<br>ခေါက်သိမ်းပြီး</span>' : v.status === 'rejected' ? '<span class="pill late">被拒 ပယ်ခံရ</span>' : '<span class="pill wait">等上傳 စောင့်နေ</span>';
       const n = Array.isArray(v.photos) && v.photos.length ? v.photos.length : (v.photoCount || (v.photo ? 1 : 0));
       // 0.4.91 低4：照片張數用上傳後記的（扣掉讀不到的）；錄音沒傳成就不寫秒數
       const what = [n ? `照片 ${n} ပုံ` : '', v.audioSec && !v.audioLost ? `錄音 ${v.audioSec} 秒 အသံ` : '', v.text ? '打字 စာ' : '', v.prices && v.prices.length ? `價格 ${v.prices.length} ဈေး` : ''].filter(Boolean).join('・'); // 0.4.94 低2 加緬文
@@ -6035,10 +6076,32 @@
       const miss = seasonDropHtml(v) + (v.missingCustomer ? '<br><small class="err">客戶已不存在，結案／試作沒收，請洽主管／ဖောက်သည် မရှိတော့ပါ၊ စာရင်းပိတ်မှု／နှိုင်းယှဉ်မှု လက်မခံပါ၊ မန်နေဂျာကို မေးမြန်းပါ</small>' : '')
         + (v.closingDropped && !v.missingCustomer ? `<br><small class="err">${esc(v.closingDropped)}${hasMy(v.closingDropped) ? '' : '／စာရင်းပိတ်မှု လက်မခံပါ၊ မန်နေဂျာကို မေးပါ'}</small>` : '') // 0.5.16 第1輪：結案沒收要讓業務知道
         + (v.trialDropped && !v.missingCustomer ? `<br><small class="err">${esc(v.trialDropped)}${hasMy(v.trialDropped) ? '' : '／နှိုင်းယှဉ် စတင်／ပြီးဆုံးမှု လက်မခံပါ၊ မန်နေဂျာကို မေးပါ'}</small>` : '') // 0.5.19 B1：試作開始／結束沒收也要讓業務知道
-        + (v.status === 'rejected' && v.rejectReason ? `<br><small class="err">${esc(v.rejectReason)}</small>` : ''); // 第28任保哥式審查：被拒的寫出原因（例如「拜訪農民一定要有照片…請重新打卡並拍照」）
+        + (needRedo(v) && v.rejectReason ? `<br><small class="err">${esc(v.rejectReason)}</small>` : '') // 第28任保哥式審查：被拒的寫出原因（例如「拜訪農民一定要有照片…請重新打卡並拍照」）
+        + (needRedo(v) ? `<br><button type="button" class="btn2 small" data-putaway="${esc(v.id)}">我已經重新打卡，收起來<br><span class="my">ကျွန်ုပ် ပြန်လည် မှတ်တမ်းတင်ပြီးပြီ၊ ခေါက်သိမ်းမည်</span></button>` : '');
       return `<li><span>${biHtml(v.farmerLabel, queueLabelMy(v.farmerLabel))}${queueLabelMy(v.farmerLabel) ? '' : '<br>'}<small>${d.getUTCMonth() + 1}/${d.getUTCDate()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${what ? '・' + esc(what) : ''}`
         + `</small>${miss}</span>${tag}</li>`;
     }).join('') || '<li class="empty">還沒有紀錄／မှတ်တမ်း မရှိသေး</li>';
+    const list = $('queueList');
+    if (rejected && list.querySelectorAll) list.querySelectorAll('[data-putaway]').forEach(b => b.addEventListener('click', () => putAwayRejected(b.dataset.putaway)));
+  }
+  /**
+   * 被拒的那筆，業務照原因重新打卡以後按這裡收起來：不再提醒「1 筆被拒」，資料照樣留在手機。
+   * 這支手機裡找不到他後來的打卡時先講清楚，怕還沒重新打就收掉，那趟就沒有人記得了
+   */
+  async function putAwayRejected(id) {
+    const visits = await Store.allVisits(), visit = visits.find(v => v.id === id);
+    if (!visit || visit.status !== 'rejected') { await renderQueue(); return; }
+    const realOf = {}; // 新客戶上傳以前記的是臨時編號（T_ 開頭），重新打卡時已經換成正式編號：兩邊都換成正式的再比
+    ((await Store.getMeta('farmers')) || []).forEach(f => { if (f && f.tempId && f.id) realOf[f.tempId] = f.id; });
+    const who = v => realOf[v.farmerId] || String(v.farmerId || ''), cid = who(visit);
+    const unsure = !cid || /^T_/.test(cid); // 對不出是哪一位，就不能說「找不到他後來的打卡」
+    const redone = visits.some(v => v.id !== id && v.status !== 'rejected' && who(v) === cid && Number(v.deviceTime) > Number(visit.deviceTime));
+    const ask = redone || unsure ? '確定已經重新打卡，要把這筆被拒的收起來嗎？\n收起來以後不再提醒，資料還留在手機裡。\nပြန်လည် မှတ်တမ်းတင်ပြီးသည်မှာ သေချာလျှင် ပယ်ခံရသော ဤမှတ်တမ်းကို ခေါက်သိမ်းမလား။ ခေါက်သိမ်းပြီးနောက် ထပ်မံ သတိမပေးတော့ပါ၊ ဒေတာမှာ ဖုန်းထဲတွင် ဆက်ရှိနေပါမည်။'
+      : '這支手機裡找不到這位客戶後來的打卡。\n還沒重新打卡的話，請先按「取消」去打卡。\n已經打好了，要把這筆收起來嗎？收起來以後不再提醒，資料還留在手機裡。\nဤဖုန်းထဲတွင် ဤဖောက်သည်အတွက် နောက်ပိုင်း မှတ်တမ်းတင်ထားသည်ကို ရှာမတွေ့ပါ။ ပြန်လည် မှတ်တမ်း မတင်ရသေးလျှင် 「ပယ်ဖျက်」 ကို အရင် နှိပ်ပြီး ပြန်လည် မှတ်တမ်းတင်ပါ။ မှတ်တမ်းတင်ပြီးဖြစ်လျှင် ပယ်ခံရသော ဤမှတ်တမ်းကို ခေါက်သိမ်းမလား။ ခေါက်သိမ်းပြီးနောက် ထပ်မံ သတိမပေးတော့ပါ၊ ဒေတာမှာ ဖုန်းထဲတွင် ဆက်ရှိနေပါမည်။';
+    if (!confirm(ask)) return;
+    try { await Store.updateVisit(id, cur => (cur && cur.status === 'rejected' ? Object.assign({}, cur, { putAway: Date.now() }) : null)); }
+    catch (e) { toast('沒有存成功，請再試一次／မသိမ်းနိုင်ပါ၊ ထပ်စမ်းပါ'); return; }
+    await renderQueue();
   }
 
   /* ───── 小提示 ───── */
@@ -6162,7 +6225,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261218-082328'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261223-185157'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
