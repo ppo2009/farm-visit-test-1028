@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261223-185157">
+<meta name="app-build" content="build-20261225-230757">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -361,6 +361,18 @@ header.homehdr.open #hdrMenu .syncbadge{min-height:44px} header.homehdr.open .hd
 #home .htabs .tbadge{top:2px}
 body[data-view="home"]{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 body[data-view="home"] #toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+/* 換拍錯的照片（swap.js，第30任）：整頁蓋住。層級在底部分頁、選單之上，鎖畫面（40）、大圖（60）之下 */
+.swapbox{position:fixed;top:0;right:0;bottom:0;left:0;z-index:38;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);padding:12px 16px calc(28px + env(safe-area-inset-bottom))}
+.swapbox[hidden]{display:none}
+.swaphead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px} .swaphead h2{margin:4px 0 0} .swaphead .btn2{flex:none}
+.swapwho{margin:8px 0;overflow-wrap:anywhere}
+.swapitem{border:1px solid var(--line);border-radius:12px;padding:12px;margin:14px 0} .swapitem h3{margin:0 0 8px;font-size:1rem}
+.swappic{display:block;box-sizing:border-box;width:100%;height:220px;margin:0 0 10px;object-fit:contain;background:var(--surface);border-radius:8px} /* 高度固定：圖一張一張下載好的時候，下面的按鈕不會跳 */
+p.swappic{height:auto;min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;text-align:center} /* 讀不到的原因有的很長：格子跟著變高，不要蓋到下面的按鈕 */
+.swappair{display:grid;grid-template-columns:1fr 1fr;gap:10px} .swappair figure{margin:0;min-width:0} .swappair figcaption{margin:0 0 6px;font-weight:700}
+.swapbtns{display:flex;gap:10px;margin:0 0 10px} .swapbtns label{position:relative;flex:1;box-sizing:border-box;min-width:0;overflow:hidden;text-align:center} .swapbtns input{position:absolute;width:1px;height:1px;opacity:0}
+.swapbox .err,.swapok{font-weight:700} .swapok{color:var(--paddy)} .swapbox .save{margin:4px 0 10px}
+body:has(#swapBox:not([hidden])) #toast{z-index:39}
 #toast{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);overflow-y:auto} /* 好幾位一起「沒有存」時提示很長：最上面那位也看得到，太長可以捲（不要加 overscroll-behavior，短提示會擋住整頁捲動） */
 #iosTip,#androidTip{position:relative}
 /* 第24任 第六批⑨⑭⑯⑰ */
@@ -1046,6 +1058,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 <script src="core.js"></script>
 <script src="unlock.js"></script>
 <script src="voice.js"></script>
+<script src="swap.js"></script><!-- 第30任：業務自己換拍錯的照片 -->
 <script src="app.js"></script>
 </body>
 </html>

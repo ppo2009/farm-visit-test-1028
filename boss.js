@@ -829,7 +829,7 @@
     }
     if (window.FarmMyFix) window.FarmMyFix.set(data.myFixes || {}, true); // 第28任：主管改好的畫面緬文
     state.loadedAt = Date.now(); // 0.4.88 低8：切回頁面時判斷要不要重讀
-    if (seq > (state.closeMsgSeq || 0)) state.closeMsg = ''; // 0.4.88 低7：讀完新資料，上一次結案的提示清掉（按完確認緊接著那次重讀不清，才看得到「已確認結案」）
+    if (seq > (state.closeMsgSeq || 0)) clearOldMsg(); // 0.4.88 低7：讀完新資料，上一次結案的提示清掉（按完確認緊接著那次重讀不清，才看得到「已確認結案」）
     // 0.4.88 低3：進度明細的月份不在最近 6 個月（例如頁面開著跨月）→ 改回本月
     if (state.pm && monthsBack(6).indexOf(state.pm) < 0) state.pm = '';
     // 客戶頁沒有指定客戶時，顯示篩選結果的第一位（custSelected），不再固定第一位客戶
@@ -949,6 +949,7 @@
 
   function render() {
     state.renderGen++;
+    dropSwapNote();
     // 第25任：工作進度上方的統計卡原本把測試帳號的客戶、拜訪也算進去，跟同一頁的業務卡片、全員對照表（預設不列測試帳號）對不起來 → 一樣預設不算，「顯示測試資料」才算
     const notTest = x => state.showTest || !isTestStaff(x.staff);
     const cs = active().filter(notTest);
@@ -1026,6 +1027,7 @@
       el.addEventListener('click', () => (el.dataset.play ? playAudio(el) : el.dataset.speak ? speak(el) : downloadReport(el)));
     });
     root.querySelectorAll('[data-report]').forEach(el => { if ((state.reportBusy || {})[el.dataset.report]) reportButtonBusy(el); }); // 重畫前就在下載的，新按鈕也寫「下載中」
+    root.querySelectorAll('[data-oldphoto]:not([data-mbound])').forEach(el => { el.dataset.mbound = '1'; el.addEventListener('click', () => showOldPhoto(el)); });
     // 第26任：客戶履歷「✎ 改階段」的「存」
     root.querySelectorAll('[data-stsave]:not([data-mbound])').forEach(el => { el.dataset.mbound = '1'; el.addEventListener('click', () => saveStageFix(el)); });
     // 第27任：客戶履歷「✎ 改內容／種植日期／生長天數／回訪」的「存」「清除」
@@ -1538,7 +1540,12 @@
   }
   /** D：一筆拜訪的警示標籤（防作弊資訊一個都不少，只是整理成標籤；照片明細在「展開」裡） */
   function flagsOf(v) {
-    const ck = String(v.check || ''), out = [];
+    // 「第1張（換掉的）：…」講的是被業務換掉的那張，另外寫一個標籤；算到現在這張頭上，業務會被冤枉
+    const parts = String(v.check || '').split('｜'), out = [];
+    const goneNos = [...new Set(parts.map(part => (/^\s*第(\d+)張（換掉的/.exec(part) || [])[1]).filter(Boolean))]; // 同一張換掉兩次的只寫一次
+    const ck = parts.filter(part => !/^\s*第\d+張（換掉的/.test(part)).join('｜');
+    const [goneZh, goneMy] = swapSay('flag', { no: goneNos.join('、') });
+    if (goneNos.length) out.push({ k: 'gone', txt: '📷 ' + goneZh, my: goneMy });
     const old = (ck.match(/非當下拍攝|非現場即時拍攝/g) || []).length;
     const m = ck.match(/位置不符（(\d+(?:\.\d+)?) 公尺）/);
     if (m) { const n = Number(m[1]); out.push({ k: 'loc', txt: '📍 位置不符 ' + (n >= 1000 ? (n / 1000).toFixed(1) + ' 公里' : n + ' 公尺'),
@@ -1583,8 +1590,37 @@
   function suspiciousList() {
     return hideTest(allVisits()).filter(v => v.susWait).sort((a, b) => b.time.localeCompare(a.time));
   }
+  /** 叫他「再按一次」的紅字裡，這一筆的收掉、別筆的留著。例如後來改按「派任務追問」，派好就算看過了 */
+  function dropSeenFail(id) {
+    if (!(state.seenFails || {})[id]) return;
+    const shown = redShown(), closing = closeFailShown() ? state.closeFail : '';
+    delete state.seenFails[id];
+    if (shown) state.closeMsg = [closing, ...Object.values(state.seenFails)].filter(Boolean).join('\n'); // 結案送出中那一行是空的，沒送到時才接回去
+  }
+  /** 審核可疑拜訪時，眼前這張是不是這一筆 */
+  function inFront(id) {
+    const card = state.tab === 'review' && state.review ? reviewItems()[state.review.i] : null;
+    return !!card && card.id === id;
+  }
+  /** 「這張卡已經換成新的照片」只能寫在那一張卡上。去看客戶紀錄、派任務、按手機返回鍵離開了就收掉（那筆還在清單裡），
+      不然回來時眼前是別位，照著按就把別位標成看過。後來換成別句的（例如斷線）不是這一句，不收 */
+  function dropSwapNote() {
+    const note = state.swapNote;
+    if (!note || inFront(note.id)) return;
+    delete state.swapNote;
+    if ((state.seenFails || {})[note.id] === note.text) dropSeenFail(note.id);
+  }
+  /** 讀完新資料，上一次的提示清掉。只留「照片剛換過，看過請再按一次」：那張卡還在眼前、他還沒再按，那句不見了會以為剛才按了沒反應。
+      別的主管已經看過的不留（「已看過」那顆按鈕也不在了） */
+  function clearOldMsg() {
+    const note = state.swapNote, card = note && inFront(note.id) ? reviewItems()[state.review.i] : null;
+    const stay = !!card && !card.seenBy && state.seenFails[note.id] === note.text;
+    if (stay) state.seenFails = { [note.id]: note.text };
+    state.closeMsg = stay ? note.text : '';
+  }
   /** 後台說這筆看過了（或改回還沒看）：畫面上每一份都跟著換 */
   function applySeen(answer, pressed) {
+    dropSeenFail(answer.visitId);
     const seen = answer.seen || {};
     const change = visit => Object.assign(visit, { susWait: !!answer.wait, seenBy: seen.by || '', seenAt: seen.at || '' });
     let changed = pressed ? change(pressed) : null; // pressed＝按下去時的那一筆。存的時候剛好整頁重讀、履歷清掉了，畫面上會找不到
@@ -1594,10 +1630,16 @@
     setData(missing ? { olderSus: (state.data.olderSus || []).concat(changed) } : {}); // 還在路上的舊資料回來時，不可以蓋掉剛改好的
     if (state.tab === 'today') loadMoreDoubts(); // 沒等存好、沒等派好就先回今天頁的：那時候這筆還算沒看，現在才看完
   }
+  /** 後台說這筆的照片剛被業務換過：畫面上每一份都換成新的照片，主管看過、再按一次才算 */
+  function applySwapped(answer) {
+    eachVisit(answer.visitId, visit => Object.assign(visit, answer.now));
+    setData({}); // 還在路上的舊資料回來時，不可以蓋掉剛換好的
+  }
   /** 標「已看過」或「改回還沒看」。存在後台，所以要等它回來才算數；斷線時不知道存到沒，再按一次就好 */
   async function saveSeen(btn, visitId, seen, pressed) {
     let answer;
-    try { answer = await withBusy(btn, '正在存檔，請稍候…', () => api({ action: 'visitSeen', visitId, seen })); }
+    const swaps = swapCount(pressed); // 主管眼前這筆換過幾次；後台那邊比較多，就是他看的時候又被換過
+    try { answer = await withBusy(btn, '正在存檔，請稍候…', () => api({ action: 'visitSeen', visitId, seen, swaps })); }
     catch (e) { return { ok: false, offline: true, message: SAVE_AGAIN_TEXT.join('／') }; }
     if (answer.ok) applySeen(answer, pressed);
     return answer;
@@ -1814,7 +1856,7 @@
   function reviewPhotos(cid, v) {
     // 抓BUG第9輪 主管組1（第28任）：原本最多 3 張（照片上限 6 時代），上限 12 後有問題的第 7 張主管看不到 → 全放
     // 第28任 R1-04：一起帶原序號（nos，有缺號才有）
-    const withNos = src => { const a = src.photos.slice(); a.nos = src.photoNos || null; return a; };
+    const withNos = src => { const a = src.photos.slice(); a.nos = src.photoNos || null; a.swaps = src.swaps; return a; };
     if (v && v.photos && v.photos.length) return withNos(v);
     const w = visitsOf(cid).find(x => x.photos && x.photos.length && (!v || x.season === v.season)); // 種過兩季的：只找同一季的照片
     if (!w) return [];
@@ -1863,6 +1905,13 @@
     const at = items.findIndex(it => (R.kind === 'close' ? it.visitId : it.id) === R.keep);
     if (at >= 0) R.i = at; else R.keep = null;
   }
+  /** 同一張卡重畫，照片比上次畫的時候多換過一次＝剛在他眼前換掉：0.5 秒內點到的「已看過」不算，新照片他還沒看到。
+      按「已看過」時碰到、離開又打開同一位、放著一陣子自己重讀，都會走到這裡 */
+  function guardSwapped(R, visit) {
+    const { painted } = R, swaps = swapCount(visit);
+    if (painted && painted.id === visit.id && swaps > painted.swaps) R.movedAt = Date.now();
+    R.painted = { id: visit.id, swaps };
+  }
   function renderReview() {
     const R = state.review, items = reviewItems();
     if (!R || !items.length) { state.review = null; state.tab = 'today'; return renderToday(); }
@@ -1870,6 +1919,7 @@
     if (R.i >= items.length) R.i = items.length - 1;
     const x = items[R.i], close = R.kind === 'close';
     if (!close) R.keep = x.id; // 名單重讀後還是同一張
+    if (!close) guardSwapped(R, x);
     const v = close ? closingVisit(x) : x;
     const cu = custOf(x.cid), photos = close ? reviewPhotos(x.cid, v) : (x.photos || []).slice(); // 抓BUG第9輪 主管組1：可疑拜訪也全放
     const nosOf = close ? photos.nos : x.photoNos; // 第28任 R1-04：照片原序號（有缺號才有）
@@ -1919,7 +1969,7 @@
     return `<div class="review" id="reviewCard"><div class="rtop"><button class="btn" type="button" data-rv="exit">← 回今天<span class="my">ယနေ့သို့ ပြန်</span></button><b>${pos}`
       + `</b><span><button class="btn" type="button" data-rv="prev" aria-label="上一筆／ယခင်တစ်ခု"${R.i && !sending ? '' : ' disabled'}>‹</button><button class="btn" type="button" data-rv="next" aria-label="下一筆／နောက်တစ်ခု"${R.i < items.length - 1 && !sending ? '' : ' disabled'}`
       + `>›</button></span></div>
-      <div class="rcard">${head}${pastH}${cells}${ph}${fl}${close ? '' : seenLineHtml(x)}${sum}${againH}${missH}${goneH}<p class="sub"><a href="javascript:void 0" data-go="${esc(x.cid)}">看這位客戶的完整紀錄<span class="my">ဤဖောက်သည်၏ မှတ်တမ်း အပြည့်အစုံ ကြည့်ရန်</span></a></p>${rej}`
+      <div class="rcard">${head}${pastH}${cells}${ph}${swapsHtml(close ? photos.swaps : x.swaps)}${fl}${close ? '' : seenLineHtml(x)}${sum}${againH}${missH}${goneH}<p class="sub"><a href="javascript:void 0" data-go="${esc(x.cid)}">看這位客戶的完整紀錄<span class="my">ဤဖောက်သည်၏ မှတ်တမ်း အပြည့်အစုံ ကြည့်ရန်</span></a></p>${rej}`
         + `</div>
       ${btns}</div>`;
   }
@@ -2005,10 +2055,10 @@
   }
   /** 「已看過」「改回還沒看」沒存成的句子 */
   function seenFailText(visit, answer, seen) {
-    const card = state.tab === 'review' && state.review ? reviewItems()[state.review.i] : null;
-    const here = seen ? !!card && card.id === visit.id : !!$('panel').querySelector(`[data-unseen="${visit.id}"]`);
+    const here = seen ? inFront(visit.id) : !!$('panel').querySelector(`[data-unseen="${visit.id}"]`);
     const btn = seen ? ['已看過', 'ကြည့်ပြီး'] : ['改回還沒看', 'မကြည့်ရသေး အဖြစ် ပြန်ပြောင်း'];
-    return closeFailText(visit, answer.offline && !here ? offlineText(false, btn) : plainMessage(answer));
+    if (!here && answer.offline) return closeFailText(visit, offlineText(false, btn));
+    return closeFailText(visit, !here && answer.code === 'CHANGED' ? swapSay('away').filter(Boolean).join('／') : plainMessage(answer));
   }
   /** 任務頁還有一段沒派出去的字，按「派任務追問」會換掉它 → 先問（第29任，人性化 A9） */
   function replaceTaskText() {
@@ -2054,7 +2104,7 @@
     if (R.saving || Date.now() - (R.movedAt || 0) < 500) return;
     holdReview(R);
     let answer;
-    try { answer = await saveSeen(btn, visit.id, true); } finally { R.saving = false; }
+    try { answer = await saveSeen(btn, visit.id, true, visit); } finally { R.saving = false; }
     const still = state.review === R && state.tab === 'review'; // 等的時候可能已經離開，或登出換人
     if (!state.data) return;
     if (answer.code === 'NOT_FOUND') { // 這筆剛被刪掉：留在畫面上怎麼按都不會過，拿掉換下一張
@@ -2064,9 +2114,11 @@
       R.movedAt = Date.now(); // 換成下一位了：連點的第二下不可以把他也標掉
       if (still && !reviewItems().length) { state.review = null; state.tab = 'today'; }
     }
+    if (answer.code === 'CHANGED') applySwapped(answer);
     if (!answer.ok) {
-      const left = !still && state.tab === 'today';
-      tellSeen(seenFailText(visit, answer, true), visit.id);
+      const left = !still && state.tab === 'today', text = seenFailText(visit, answer, true);
+      if (answer.code === 'CHANGED' && inFront(visit.id)) state.swapNote = { id: visit.id, text };
+      tellSeen(text, visit.id);
       if (left) loadMoreDoubts(); // 最後一張剛好被刪掉、人已經先回今天頁：也要去拿下一批
       return;
     }
@@ -2144,7 +2196,7 @@
         const preset = askPreset(x);
         if (hasOwnTask() && state.tf.text !== preset && !confirm(replaceTaskText())) return;
         const before = state.tf || {}; // 同一筆追問上次斷線、還不知道有沒有派到：送出代號帶著，再派才不會變兩條（第30任 整批審查）
-        state.tf = { staff: s.account, cid: x.cid, text: preset, preset, seenVid: x.id, askStaff: s.account, askCid: x.cid };
+        state.tf = { staff: s.account, cid: x.cid, text: preset, preset, seenVid: x.id, askStaff: s.account, askCid: x.cid, askSwaps: swapCount(x) };
         if (before.asked && before.asked.ridKey === taskContent(state.tf)) state.tf.asked = before.asked;
         keepTaskDraft(); // 換掉的那段，暫存和「已經放回來了」那行也拿掉
         state.review = null;
@@ -2239,7 +2291,10 @@
     try { render(); } finally { steppingBack = false; }
     window.scrollTo(0, 0);
   }
-  function showBig(src) {
+  let bigTurn = 0; // 大圖打開過幾次。讀比較慢的那張晚到時，看得出主管已經點了別張
+  /** 照片大圖。note 有給就寫在圖上面（例：「照片 3：換掉的那張」），主管才不會當成現在的照片 */
+  function showBig(src, note) {
+    bigTurn++;
     if (canStepBack() && !(history.state || {}).big) history.pushState({ farmTab: state.tab, big: true }, '');
     let d = document.getElementById('bigPhoto');
     if (!d) {
@@ -2262,8 +2317,9 @@
     }
     bigOpener = document.activeElement; // 關掉後焦點回到打開它的那格照片
     // 大圖開著時畫面可能重畫（自動重讀），舊的那格就不在了 → 也記照片編號，關掉時找新畫出來的那格（抓BUG第22輪 主管2，第29任）
-    bigOpenerPhoto = bigOpener && bigOpener.dataset ? bigOpener.dataset.big || bigOpener.dataset.photo || '' : '';
-    d.innerHTML = `<img src="${src}" alt="照片大圖／ဓာတ်ပုံ အကြီး"><span class="sub">點一下關閉<span class="my">ပိတ်ရန် တစ်ချက်နှိပ်ပါ</span></span>`
+    const from = (bigOpener && bigOpener.dataset) || {};
+    bigOpenerPhoto = from.big || from.photo || from.oldphoto || '';
+    d.innerHTML = `${note ? `<b class="bignote">${note}</b>` : ''}<img src="${src}" alt="照片大圖／ဓာတ်ပုံ အကြီး"><span class="sub">點一下關閉<span class="my">ပိတ်ရန် တစ်ချက်နှိပ်ပါ</span></span>`
       + `<a class="btn" data-bigsave href="${src}" download="${bigFileName(src)}">另存檔案<span class="my">ဖိုင်သိမ်းရန်</span></a>`; // 第28任 董事長「上傳的圖片…可以另存檔案」
     d.querySelector('[data-bigsave]').addEventListener('click', ev => ev.stopPropagation()); // 按存檔不要順便關掉大圖
     d.hidden = false;
@@ -2276,7 +2332,8 @@
     if (canStepBack() && (history.state || {}).big) { closingBig = true; history.back(); } // 點一下關掉的：墊的那一格也收掉
     let back = bigOpener;
     if (!(back && back.isConnected) && bigOpenerPhoto) {
-      back = document.querySelector(`[data-big="${CSS.escape(bigOpenerPhoto)}"], [data-photo="${CSS.escape(bigOpenerPhoto)}"]`);
+      const id = CSS.escape(bigOpenerPhoto);
+      back = document.querySelector(`[data-big="${id}"], [data-photo="${id}"], [data-oldphoto="${id}"]`);
     }
     bigOpener = null;
     bigOpenerPhoto = '';
@@ -2287,6 +2344,44 @@
     const ext = (/^data:image\/(png|webp)/.exec(String(src || '')) || [])[1] || 'jpg';
     const t = new Date(), two = n => String(n).padStart(2, '0');
     return '照片_' + t.getFullYear() + two(t.getMonth() + 1) + two(t.getDate()) + two(t.getHours()) + two(t.getMinutes()) + two(t.getSeconds()) + '.' + ext;
+  }
+  /* ───── 業務自己換過的照片（董事長 2026-12-24「拍錯照片可以自行更改」）─────
+     照片下面寫哪一張、幾點換的，按「看換掉的那張」才去拿原本那張。審核卡、拜訪卡片、客戶履歷都用這一段。
+     後台只有換過的拜訪才帶 swaps：[{ no 第幾張, at 幾點換的, old 原本那張的檔 }]；old 是空的＝上傳以前就在手機換好，原本那張沒有傳上來 */
+  /** 中文、緬文。緬文空的在等譯稿，先只寫中文 */
+  const SWAP_TEXT = {
+    line: ['照片 {no} 換過（{when}）', 'ဓာတ်ပုံ {no} ကို အစားထိုးထားသည်（{when}）'],
+    look: ['看換掉的那張', 'အစားမထိုးမီက မူလပုံ ကြည့်ရန်'],
+    none: ['上傳以前就換的，原本那張沒有傳上來', 'မတင်မီကတည်းက အစားထိုးထား၍ မူလပုံကို တင်မထားပါ'],
+    more: ['更早還換過 {count} 次', 'ယခင်ကလည်း {count} ကြိမ် အစားထိုးခဲ့သေးသည်'],
+    big: ['照片 {no}：換掉的那張', 'ဓာတ်ပုံ {no} - အစားမထိုးမီက မူလပုံ'],
+    flag: ['第 {no} 張原本的照片有疑問，業務換掉了', 'ပုံ {no} ၏ သံသယရှိဖွယ် မူလပုံကို ဝန်ထမ်းက အစားထိုးထားသည်'],
+    away: ['照片剛剛被業務換過，還沒有標成看過。請回到這一位，看過新的照片再按一次「已看過」', 'ဓာတ်ပုံကို ဝန်ထမ်းက ယခုလေးတင် အစားထိုးလိုက်၍ စနစ်က 「ကြည့်ပြီး」 ဟု မမှတ်ရသေးပါ။ ထိုဖောက်သည်၏ ကတ်သို့ ပြန်သွားပြီး ပုံသစ်ကို ကြည့်ပါ၊ ပြီးမှ 「ကြည့်ပြီး」 ကို ထပ်နှိပ်ပါ']
+  };
+  const SWAPS_SHOWN = 3; // 一筆最多可以換 30 次：只列最近幾次，其他收起來，不然警示和按鈕會被推到很下面
+  const swapSay = (key, values) => SWAP_TEXT[key].map(text => text.replace(/\{(\w+)\}/g, (all, name) => values[name]));
+  const swapCount = visit => ((visit && visit.swaps) || []).length;
+  function swapLineHtml(swap) {
+    const look = `<button class="btn" type="button" data-oldphoto="${esc(swap.old)}" data-no="${esc(swap.no)}">${biHtml(...swapSay('look'))}</button><span class="err" aria-live="polite"></span>`;
+    return `<p>${biHtml(...swapSay('line', { no: swap.no, when: seenWhen(swap.at) }))} ${swap.old ? look : `<span>${biHtml(...swapSay('none'))}</span>`}</p>`;
+  }
+  function swapsHtml(swaps) {
+    const lines = (swaps || []).map(swapLineHtml);
+    if (!lines.length) return '';
+    const early = lines.splice(0, Math.max(0, lines.length - SWAPS_SHOWN));
+    const folded = early.length ? `<details><summary>${biHtml(...swapSay('more', { count: early.length }))}</summary>${early.join('')}</details>` : '';
+    return `<div class="sub swapline">${folded}${lines.join('')}</div>`;
+  }
+  /** 按「看換掉的那張」。等的時候已經離開、換到別張卡，或又點開別張照片，就不要突然跳出大圖；讀不到，原因寫在按鈕旁邊 */
+  async function showOldPhoto(btn) {
+    const id = btn.dataset.oldphoto, turn = ++bigTurn;
+    const answer = await withBusy(btn, '讀取中…', () => getPhoto(id));
+    const here = btn.isConnected ? btn : $('panel').querySelector(`[data-oldphoto="${CSS.escape(id)}"]`); // 等的時候畫面重畫過，按鈕是新的那一顆
+    if (!here) return; // 已經去別的地方了
+    here.parentNode.querySelector('.err').textContent = state.photos[id] ? '' : ` ${answer.message}`;
+    if (!state.photos[id] || turn !== bigTurn) return;
+    here.focus({ preventScroll: true }); // 大圖關掉時，焦點回到這顆按鈕
+    showBig(state.photos[id], biHtml(...swapSay('big', { no: here.dataset.no })));
   }
   /* ───── 設計版 D：最新拜訪改精簡卡片（一行標題、有問題才出現警示、縮圖一列、摘要 3 行、展開看全部） ───── */
   /** 最新拜訪卡片的縮圖：一般拜訪照舊一排最多 4 張；對照農民分兩邊，各最多 2 張（第28任 2026-11-22 老闆「要分」） */
@@ -2362,7 +2457,7 @@
     return `<li class="vcard${f.length ? ' hasflag' : ''}"><div class="vh">${catPill(v)}<b><a href="javascript:void 0" data-go="${esc(v.cid)}">${esc(v.name)}</a></b><span class="sub">・${staffTag(v.staff)}`
       + `${isTestStaff(v.staff) ? '（測試／စမ်းသပ်）' : ''}・${esc(v.time.slice(5, 16))}</span></div>
       ${f.length ? `<div class="flags">${f.map(x => `${flagHtml(x)}`).join('')}</div>` : ''}
-      ${seenLineHtml(v)}${vcardThumbsHtml(v, ph)}
+      ${seenLineHtml(v)}${vcardThumbsHtml(v, ph)}${swapsHtml(v.swaps)}
       <details class="vmore" data-vid="${esc(v.id)}"${state.openCards && state.openCards[v.id] ? ' open' : ''}><summary class="vsum">${v.summary ? esc(v.summary) : `<span class="sub">${esc(noSummaryText(v))}</span>`}`
         + ` <span class="vexp">展開<span class="my">ချဲ့ကြည့်</span></span></summary>${more}</details></li>`; // 點摘要本身就展開（不另佔一行）
   }
@@ -3000,7 +3095,7 @@
   const histFig = (id, no) => `<figure class="pfig"><div class="photo" data-photo="${esc(id)}">載入中…／ဖတ်နေသည်…</div><figcaption>照片 ${no}<span class="my">ဓာတ်ပုံ ${no}</span></figcaption></figure>`;
   /** 履歷一筆拜訪的照片格子（一般拜訪，原本那一排；第27任 董事長「要，加編號」：對照農民打字寫「照片 N」，格子下面標第幾張） */
   function histPhotosHtml(v) {
-    return `<div class="photos">${v.photos.length ? v.photos.map((id, i) => histFig(id, (v.photoNos || [])[i] || i + 1)).join('') : '<div class="photo">沒有照片／ဓာတ်ပုံ မရှိပါ</div>'}</div>`;
+    return `<div class="photos">${v.photos.length ? v.photos.map((id, i) => histFig(id, (v.photoNos || [])[i] || i + 1)).join('') : '<div class="photo">沒有照片／ဓာတ်ပုံ မရှိပါ</div>'}${swapsHtml(v.swaps)}</div>`;
   }
   /** 履歷一筆對照農民拜訪：左右兩欄，各自放照片和那一段字 */
   function cmpHistHtml(v) {
@@ -3009,7 +3104,7 @@
       + `${side.text ? `<p class="pre" data-nomyfix>${typedHtml(side.text)}</p>` : ''}</div>`;
     // 兩邊都沒照片：照一般拜訪寫「沒有照片」（抓BUG第19輪 主管3，第29任）
     const none = s.own.photos.length || s.cmp.photos.length ? '' : histPhotosHtml({ photos: [] });
-    return `${none}<div class="cmp2">${col('公司內部<span class="my">ကုမ္ပဏီအတွင်းပိုင်း</span>', s.own)}${col('對照組<span class="my">နှိုင်းယှဉ်အုပ်စု</span>', s.cmp)}</div>`;
+    return `${none}<div class="cmp2">${col('公司內部<span class="my">ကုမ္ပဏီအတွင်းပိုင်း</span>', s.own)}${col('對照組<span class="my">နှိုင်းယှဉ်အုပ်စု</span>', s.cmp)}</div>${swapsHtml(v.swaps)}`;
   }
   /** 客戶履歷「採收期：60 天 ✎ 改」。生長天數還沒填就不列：沒有採收日，採收期算不出來 */
   function pickDaysRowHtml(crop) {
@@ -3420,6 +3515,7 @@
         const sent = Object.assign({}, state.tf); // 送出的這一條：等的時候主管可能已經在打下一條，結果回來只能動這一條的東西（第30任 整批審查）
         const isAsk = !!(sent.seenVid && sent.staff === sent.askStaff && sent.cid === sent.askCid);
         const payload = { action: 'taskAdd', staff: sent.staff, cid: sent.cid, text: sent.text.trim(), rid: sent.rid, ask: isAsk, vid: isAsk ? sent.seenVid : '' };
+        if (isAsk) payload.swaps = sent.askSwaps; // 寫追問的時候業務又換了照片：任務照派，那筆不算看過
         state.taskSending = true;
         try { r = await withBusy($('tAdd'), '正在派出…', () => api(payload)); } catch (e) { r = { ok: false, message: TASK_OFFLINE_TEXT }; }
         finally { state.taskSending = false; }
@@ -3448,7 +3544,7 @@
     $('panel').querySelectorAll('[data-taskagain]').forEach(b => b.addEventListener('click', async () => {
       const one = leftOf(b.dataset.taskagain);
       if (!one) return;
-      const payload = { action: 'taskAdd', staff: one.staff, cid: one.cid, text: one.text, rid: one.rid, ask: !!one.ask, vid: one.ask ? one.seenVid : '' };
+      const payload = { action: 'taskAdd', staff: one.staff, cid: one.cid, text: one.text, rid: one.rid, ask: !!one.ask, vid: one.ask ? one.seenVid : '', swaps: one.swaps };
       let r;
       sendingLeft.add(one.rid);
       Array.from($('panel').querySelectorAll('[data-taskdrop]')).filter(btn => btn.dataset.taskdrop === one.rid).forEach(btn => { btn.disabled = true; });
@@ -3703,7 +3799,7 @@
      改好的字存在後台設定「緬文修正」，web/myfix.js 在手機和主管頁的畫面上換掉；程式裡的緬文不動。
      清單裡「原本」「改成」那兩格掛 data-nomyfix：要看得到程式原本的字，才知道改了什麼。後台回的訊息（錯誤提示等）不在清單裡。
      抓BUG第17輪 主管3：原本整頁都掛 data-nomyfix，這頁自己的標題、按鈕緬文列在清單上卻改了也換不掉 → 只掛在那兩格（改緬文的框是 textarea，換字本來就不碰） */
-  const MY_FILES = [['index.html', '手機'], ['app.js', '手機'], ['core.js', '手機'], ['unlock.js', '手機'], ['voice.js', '手機'], ['inapp.js', '手機'],
+  const MY_FILES = [['index.html', '手機'], ['app.js', '手機'], ['core.js', '手機'], ['unlock.js', '手機'], ['voice.js', '手機'], ['swap.js', '手機'], ['inapp.js', '手機'],
     ['boss.html', '主管頁'], ['boss.js', '主管頁'], ['words.js', '手機、主管頁']];
   const MY_LIST_MAX = 100;
   async function loadMyList() {

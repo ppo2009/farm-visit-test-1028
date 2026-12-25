@@ -551,14 +551,15 @@
   // 0.4.87 中1（第11任驗收改）：逐張讀，讀不到的那張記下來（lost），讀得到的照送；錄音一樣。不丟例外
   async function mediaPayload(v) {
     const list = Array.isArray(v.photos) ? v.photos : (v.photo ? [{ blob: v.photo, check: v.photoCheck || '', source: '相機' }] : []);
-    const photos = [];
+    const photos = [], swaps = []; // swaps：業務換過的那幾張的送出代號（swap.js）；讀不到的也要記，不然這筆會一直重送
     let lost = 0, audio = '', audioLost = false;
     for (const p of list) {
       if (!p || !p.blob) continue;
-      try { photos.push({ data: await blobToBase64(p.blob), check: p.check || '', source: p.source || '相機', no: list.indexOf(p) + 1 }); } catch (e) { lost++; } // 抓BUG第9輪 後台組3（第28任）：帶這張原本是第幾張（no），中間有一張讀不到時後面的不往前移，重送時後台不會把別張當成已存過的舊檔
+      if (p.swap) swaps.push(p.swap.rid);
+      try { photos.push({ data: await blobToBase64(p.blob), check: p.check || '', source: p.source || '相機', no: list.indexOf(p) + 1, ...(p.swap ? { swap: p.swap } : {}) }); } catch (e) { lost++; } // 抓BUG第9輪 後台組3（第28任）：帶這張原本是第幾張（no），中間有一張讀不到時後面的不往前移，重送時後台不會把別張當成已存過的舊檔
     }
     if (v.audio) { try { audio = await blobToBase64(v.audio); } catch (e) { audioLost = true; } }
-    return { photos, audio, lost, audioLost };
+    return { photos, audio, lost, audioLost, ...(swaps.length ? { swaps } : {}) };
   }
 
   const NEXT_TRY_MAX_MS = 30 * 60000; // 0.4.87 中2：失敗重試最多排 30 分鐘後（下面 Math.min(30, …) 分鐘），超過就是時間被調過
@@ -711,7 +712,8 @@
   /** 已上傳超過 7 天的拜訪刪掉。R17：暫存清理改看後台的 known，不再靠已上傳的拜訪當憑據（R16 加的「被記號用到就不刪」拿掉，避免跟舊資料互鎖） */
   async function dropOldUploaded(all, now) {
     for (const v of all) {
-      if (v.status === 'uploaded' && now - (v.uploadedAt || 0) > KEEP_UPLOADED_MS) await Store.deleteVisit(v.id);
+      // 換好的照片還沒補送到的不刪（swapLost）：刪了那張就再也送不出去
+      if (v.status === 'uploaded' && !swapLost(v) && now - (v.uploadedAt || 0) > KEEP_UPLOADED_MS) await Store.deleteVisit(v.id);
     }
   }
   /** 退避：第 n 次失敗後 1、2、4…最多 30 分鐘再試 */
@@ -746,7 +748,8 @@
     }
   }
   /** 0.5.33 P1：標已上傳要用的欄位（不留照片錄音內容，只留張數） */
-  const markKeep = (data, media) => ({ data: { missingCustomer: data.missingCustomer, closingDropped: data.closingDropped, trialDropped: data.trialDropped, ...(data.seasonDropped ? { seasonDropped: data.seasonDropped } : {}) }, media: { lost: media.lost || 0, audioLost: !!media.audioLost } });
+  const markKeep = (data, media) => ({ data: { missingCustomer: data.missingCustomer, closingDropped: data.closingDropped, trialDropped: data.trialDropped, ...(data.seasonDropped ? { seasonDropped: data.seasonDropped } : {}),
+    ...(data.swapDropped ? { swapDropped: data.swapDropped } : {}) }, media: { lost: media.lost || 0, audioLost: !!media.audioLost, ...(media.swaps ? { swaps: media.swaps } : {}) } });
   /**
    * 0.4.87 中1（第11任驗收改）：照片、錄音逐張讀；讀不到跟網路錯誤分開（原本當成沒網路整輪停住，後面全部卡住、也不能登出）：
    * ① 讀不到 → 這筆記讀檔失敗次數、照一般失敗排 nextTry，回 null（先送後面的筆；IndexedDB 讀 Blob 有時只是一時失敗）
@@ -799,9 +802,12 @@
       : e.badResponse ? '伺服器回應異常（可能是 Google 額度用完或部署設定），稍後自動重送；一直出現請告訴主管／ဆာဗာ အဖြေ မမှန်ပါ (Google ခွဲတမ်းကုန် သို့မဟုတ် ဆက်တင် ပြဿနာ ဖြစ်နိုင်)၊ နောက်မှ ထပ်တင်မည်။ ဆက်ဖြစ်နေလျှင် မန်နေဂျာကို ပြောပါ'
       : '沒有網路或連不上，稍後自動重送／အင်တာနက် မရှိ (သို့) ချိတ်မရ၊ နောက်မှ အလိုအလျောက် ထပ်တင်မည်';
   }
+  /** 照片送出去以後，業務又在手機裡換了一張：送上去的不是現在這幾張 */
+  const swappedSince = (cur, media) => ((cur && cur.swapKeep) || []).some(photo => (media.swaps || []).indexOf(photo.swap.rid) < 0);
   /** 後台收了：標已上傳、把大檔清掉只留紀錄。寫回拜訪狀態一律在同一個交易裡讀最新的再改（R7-03）：已上傳的不會被降回待上傳或被拒 */
   async function markUploaded(v, data, media) {
     await Store.updateVisit(v.id, cur => {
+      if (swappedSince(cur, media)) return null; // 先不標、照片留著，下一輪再送一次。後台認得是同一筆，只換那一張
       const x = Object.assign({}, cur || v, { status: 'uploaded', uploadedAt: Date.now(), photo: null, audio: null }); // 傳完就把大檔清掉，只留紀錄
       // 0.4.91 低4：清單上的照片張數扣掉讀不到、沒傳的；錄音沒傳就記下來（清單不再寫錄音秒數）
       if (Array.isArray(x.photos)) { x.photoCount = Math.max(0, x.photos.length - (media.lost || 0)); x.photos = []; }
@@ -813,9 +819,31 @@
       // 0.5.19 B1：後台說試作開始／結束沒收（不是負責業務、試作編號對不上）→ 記下原因，清單那一筆標出來
       if (data.trialDropped) x.trialDropped = String(data.trialDropped).slice(0, 500);
       if (data.seasonDropped) x.seasonDropped = String(data.seasonDropped).slice(0, 500); // 下一季沒有開始的原因
+      if (data.swapDropped) x.swapDropped = data.swapDropped; // 換的照片沒有收的那幾張：[{ no 第幾張, why 原因 }]
       delete x.nextTry;
+      delete x.swapKeep; // 換過的那幾張都送到了
       return x;
     });
+  }
+  /**
+   * 剛上線那幾天，手機裡可能還有舊版程式在傳（沒有重新整理的分頁、還沒更新的背景程式）。它不認得「換過」，
+   * 傳完會把剛換好的那張一起清掉，主管看到的還是舊的。所以換的時候另外留一份（swapKeep）：
+   * 標成已上傳了、那一份還在，就是沒有送到 → 放回「等上傳」，只帶那幾張再送一次。後台認得是同一筆，只換照片
+   */
+  const swapLost = visit => visit.status === 'uploaded' && (visit.swapKeep || []).length > 0;
+  function putBackSwaps(visit) {
+    const photos = Array(visit.photoCount || 0).fill(null); // 第幾張不能變
+    visit.swapKeep.forEach(photo => { photos[photo.no - 1] = photo; });
+    return Object.assign({}, visit, { status: 'pending', photos });
+  }
+  /** 手機裡全部的拜訪；上面說的那種先放回「等上傳」 */
+  async function visitsToSync(report) {
+    const all = await Store.allVisits(), lost = all.filter(swapLost);
+    if (!lost.length) return all;
+    for (const visit of lost) {
+      try { await Store.updateVisit(visit.id, cur => (cur && swapLost(cur) ? putBackSwaps(cur) : null)); } catch (e) { noteStoreFull(report); }
+    }
+    return Store.allVisits();
   }
 
   /** 0.5.33 P1：後台已收的標「已上傳」；寫不進手機（空間不足）不中斷：記在記憶體、之後每輪補標，這輪接著送下一筆 */
@@ -909,7 +937,7 @@
       // 手機空間滿時這一步會寫不進去：記下來、照樣往下送拜訪（送到後台最要緊；第30任，抓BUG第29輪 P6）
       try { await syncTicksFirst(cfg, report); } catch (e) { noteStoreFull(report); }
       if (report.code === 'BAD_LOGIN') { await noteLoginLost(cfg, report.error); return report; } // 0.5.19 A1：打勾已經回登入失效（同一把金鑰），不再送拜訪
-      const all = (await Store.allVisits()).sort((a, b) => a.deviceTime - b.deviceTime);
+      const all = (await visitsToSync(report)).sort((a, b) => a.deviceTime - b.deviceTime);
       const now = Date.now();
       try { await dropOldUploaded(all, now); } catch (e) { noteStoreFull(report); }
       // 0.5.33 P1：後台已收、上次標不上「已上傳」的，先補標（不用網路）；補標前這一輪不再重送它
@@ -962,5 +990,5 @@
     const n = typeof navigator !== 'undefined' ? navigator : {};
     return /iphone|ipad|ipod/i.test(String(ua == null ? n.userAgent || '' : ua)) || (n.platform === 'MacIntel' && Number(n.maxTouchPoints) > 1);
   }
-  g.FarmCore = { Store, runSync, post, rememberServer, sameLogin, pruneLocalCustomers, pruneLocalTrials, buildAsk, oldServer, OLD_SRV_WARN, updateTaskDone, untickTask, isSending, isLocked, SYNC_WARN, isIOS, bytesOf }; // sameLogin：0.4.87 給 app.js 判斷回應是不是現在這個帳號的
+  g.FarmCore = { Store, runSync, post, rememberServer, sameLogin, pruneLocalCustomers, pruneLocalTrials, buildAsk, oldServer, OLD_SRV_WARN, updateTaskDone, untickTask, isSending, isLocked, SYNC_WARN, isIOS, bytesOf, blobToBase64, swapLost }; // sameLogin：0.4.87 給 app.js 判斷回應是不是現在這個帳號的
 })(typeof self !== 'undefined' ? self : this);

@@ -244,6 +244,7 @@ footer.wrap{margin-top:24px}
 .rphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} .rthumb{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden;padding:0;cursor:zoom-in;font-size:.8rem;color:var(--muted)} .rthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .flags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .flag{display:inline-block;border-radius:99px;padding:3px 10px;font-size:.85rem;font-weight:700;background:var(--turmeric-soft);color:#6b4a07}
 .seenline{margin:6px 0} .seenline .btn{margin-left:6px}
+.swapline{margin:6px 0;grid-column:1/-1;min-width:0;overflow-wrap:anywhere} .swapline p{margin:4px 0} .swapline summary{cursor:pointer;padding:8px 0} /* 業務換過的照片：在照片下面自己一整列 */
 .flag.f-loc,.flag.f-old,.flag.f-unsure{background:var(--chili-soft);color:var(--chili)} .flags.big .flag{font-size:1rem;padding:6px 12px}
 .rsum{display:flex;gap:8px;align-items:flex-start;margin:8px 0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .rmiss{background:#fff4c4;border:1.5px solid #e0b100;border-radius:10px;padding:8px 12px;font-weight:700;margin:8px 0}
@@ -259,7 +260,7 @@ footer.wrap{margin-top:24px}
 .rejpanel{border:1.5px solid var(--chili);border-radius:12px;margin:10px 0 0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px} .rejpanel legend{font-weight:700;color:var(--chili)}
 .rjc{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:99px;cursor:pointer} .rjc input{width:20px;height:20px}
 .rejpanel textarea{width:100%;min-height:70px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px} .rejpanel .rbtns{flex-basis:100%}
-.bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;cursor:zoom-out} .bigphoto img{max-width:100%;max-height:calc(100vh - 130px);object-fit:contain} .bigphoto .sub{color:#ddd} .bigphoto{overflow:auto} /* 抓BUG第18輪 主管4：圖片＋說明字＋「另存檔案」要擠得進一個螢幕高（矮螢幕原本按鈕被切掉） */
+.bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;cursor:zoom-out} .bigphoto img{max-width:100%;max-height:calc(100vh - 130px);object-fit:contain} .bigphoto .sub{color:#ddd} .bigphoto{overflow:auto} .bignote{color:#fff;text-align:center} .bignote~img{max-height:calc(100vh - 190px)} /* 抓BUG第18輪 主管4：圖片＋說明字＋「另存檔案」要擠得進一個螢幕高（矮螢幕原本按鈕被切掉） */
 .cmp2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0} .cmp2 .cmpcol{min-width:0;border:2px solid var(--line);border-radius:10px;padding:6px} .cmp2 .cmpcol h4{margin:0 0 4px} .cmp2 .pre{overflow-wrap:anywhere;margin:4px 0} .cmp2 .photos,.cmp2 .rphotos{min-width:0} /* 第28任 2026-11-22 對照農民拜訪左右兩欄（履歷、審核卡、最新拜訪卡片） */
 /* 最新拜訪卡片 */
 .vtools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px} .vtools .btn{min-height:44px} .vtools [aria-pressed="true"]{background:var(--chili-soft);color:var(--chili)}

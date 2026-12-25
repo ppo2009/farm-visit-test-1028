@@ -1,7 +1,11 @@
 /* 打卡網頁主程式（第 2 期 2A）：帳號密碼登入 → 首頁四類工作 → 拜訪（客戶資料、照片、相簿、錄音、打字、價格） */
-/* global FarmCore, FarmWords, FARM_CONFIG */
+/* global FarmCore, FarmWords, FarmSwap, FARM_CONFIG */
 (function () {
   const { Store, runSync, post, rememberServer, pruneLocalCustomers, updateTaskDone } = FarmCore;
+  /** 換好的照片被舊版程式清掉、還沒補送到的那種拜訪（core.js）。更新那一刻配到舊的 core.js 就當作沒有這種 */
+  const swapLost = FarmCore.swapLost || (() => false);
+  /** 這筆還沒傳完：等上傳的，和上面那種（手機標著已上傳，換的那張其實還沒送到）。上傳清單、登出、換人登入都用這一支 */
+  const notSentYet = visit => visit.status === 'pending' || swapLost(visit);
   /* 固定詞、存檔句子的緬文（words.js，手機和主管頁共用）。一律從這裡查，不要在別處另寫一張對照表。
      words.js 沒載到時（更新那一刻舊網頁配到新程式、下載斷掉）只會少緬文，其他照常能用：每一個都有「照原字」的預設 */
   const asIs = value => String(value == null ? '' : value), asHtml = value => esc(value), noMy = () => '';
@@ -209,9 +213,12 @@
 
   /* ───── 登入：帳號＋密碼。第一次登入要改成自己的密碼 ───── */
   function showLogin(msg) {
+    // 自己按登出的（沒有 msg）那時已經問過他；其他原因被帶回來的，選好還沒換上去的照片要多講一句。抽函式跑的舊測試沒有這支
+    const swapNote = msg && typeof swapLostNote === 'function' ? swapLostNote() : '';
     // 2號 0.4.69 清單低3（第8任）：換帳號後「我的報告」還用上一位的名字篩 → 回到登入畫面就清掉報告清單、範圍、我是誰
     state.me = ''; state.reportScope = 'all'; state.reports = null;
     if (typeof document !== 'undefined' && document.getElementById('bigPhoto')) document.getElementById('bigPhoto').hidden = true; // 抓BUG第18輪 手機1：回登入頁（登出、被踢）也關掉照片大圖
+    if (typeof FarmSwap === 'object') FarmSwap.reset(); // 換照片開到一半：收掉，不留給下一位
     if (typeof document !== 'undefined' && document.getElementById('bossTip')) document.getElementById('bossTip').hidden = true; // 0.5.26 抓BUG 低3：登出、登入失效回登入頁，主管提示要收起來
     state.navStack = []; // 第26任：換人登入不帶上一位的「上一頁」
     state.homeMonth = ''; state.homeTop = null; // 0520R4 I3（第19任）：換人登入不要停在上一位點的月份（下一位的首頁照第一次畫的規則）
@@ -219,7 +226,7 @@
     if (typeof state.resetFeedback === 'function') state.resetFeedback();
     resetPlantPage(); // 第29任：種植資料上一位看的電話、價格當場清掉，不等下一位登入後才清
     show('setup');
-    $('setupMsg').textContent = msg || '只要登入一次，之後沒網路也能打卡。帳號和密碼請向主管索取（密碼不能自己改）。／တစ်ကြိမ် ဝင်ပြီးလျှင် အင်တာနက်မရှိလည်း မှတ်တမ်းတင်နိုင်သည်။ အကောင့်နှင့် စကားဝှက်ကို မန်နေဂျာထံ တောင်းပါ (စကားဝှက် ကိုယ်တိုင် မပြောင်းနိုင်ပါ)။';
+    $('setupMsg').textContent = (msg && msg + swapNote) || '只要登入一次，之後沒網路也能打卡。帳號和密碼請向主管索取（密碼不能自己改）。／တစ်ကြိမ် ဝင်ပြီးလျှင် အင်တာနက်မရှိလည်း မှတ်တမ်းတင်နိုင်သည်။ အကောင့်နှင့် စကားဝှက်ကို မန်နေဂျာထံ တောင်းပါ (စကားဝှက် ကိုယ်တိုင် မပြောင်းနိုင်ပါ)။';
     $('setupMsg').className = msg ? 'sub err' : 'sub';
   }
 
@@ -333,7 +340,7 @@
   async function loginOthersPending(msg, account) {
     // 業務BUG#8：後台比對帳號會去掉所有空白（0.4.39，打「Myint Ko Ko」也能登入 myintkoko），這裡要用同一套，不然被當成別人擋下
     const acctKey = account.toLowerCase().replace(/\s+/g, '');
-    const others = (await Store.allVisits()).filter(v => v.status === 'pending' && v.account && v.account !== acctKey);
+    const others = (await Store.allVisits()).filter(v => notSentYet(v) && v.account && v.account !== acctKey);
     // 前一個人還沒送出的任務打勾也要擋：換人後那些打勾永遠送不出去，新的人也登出不了（自行審查 S1）
     const otherTicks = ((await Store.getMeta('taskDone')) || []).filter(t => t.account && t.account !== acctKey);
     if (!others.length && otherTicks.length) {
@@ -366,7 +373,7 @@
     // R12-05（GPT 中，不同意 0.5.16 第2輪的不修）：舊版換人可能已留下別人的待上傳拜訪，現在的帳號永遠送不掉 → 只算自己帳號（和沒標帳號的舊資料），
     // 比照任務打勾；別人的資料留在手機，下次登入時照樣提示「先用 X 登入把資料傳完」
     const cfgL = (await Store.getMeta('config')) || {};
-    const pending = (await Store.allVisits()).filter(v => v.status === 'pending' && (!v.account || !cfgL.account || v.account === cfgL.account)).length;
+    const pending = (await Store.allVisits()).filter(v => notSentYet(v) && (!v.account || !cfgL.account || v.account === cfgL.account)).length;
     // 任務打勾也要先送出（GPT-6.1 R4-07）；只算自己帳號的：別人的（舊版換人留下的）在這支手機用自己帳號永遠送不掉，不能因此擋住登出（自行審查 S1）
     const ticks = (await mineTicks()).length;
     if (pending || ticks) {
@@ -530,7 +537,8 @@
   async function mirrorPendingNote() {
     const el = $('mirrorPending'); if (!el) return;
     let n = 0;
-    try { n = (await Store.allVisits()).filter(v => v.status !== 'uploaded' && v.status !== 'rejected').length; } catch (e) { n = 0; }
+    // 跟上傳清單、登出同一套算法：換好的照片還在等補送的那種也算。這裡不分帳號，管的是這個網址裡所有人的
+    try { n = (await Store.allVisits()).filter(notSentYet).length; } catch (e) { n = 0; }
     el.hidden = !n;
     el.textContent = n ? `這個網址還有 ${n} 筆沒上傳，請先在這裡傳完再換網址／ဤဝဘ်လိပ်စာတွင် မတင်ရသေးသော ${n} ခု ရှိသည်၊ ဤနေရာတွင် အရင်တင်ပါ` : '';
   }
@@ -1543,6 +1551,8 @@
   /* ───── 0.4.61 董事長：農民試作成功、失敗都要產生一份報表檔，所有人都看得到 ─────
      「我的進度」按「看試作報告」才向後台拿清單（要有網路；不在每次畫首頁時自動拿，省流量）；有 Word 的按一下下載
      業務BUG#3（2號小助手 2026-11-12）：原本直接 fetch 沒上限，緬甸網路「不回也不斷」時按鈕一直停在「存檔中…」→ 加逾時 20 秒（Word 檔 60 秒） */
+  /** 換照片要把整張照片送上去：跟上傳拜訪給一樣久（core.js 的 post），最少 90 秒、每 8 KB 多 1 秒；只是看照片 60 秒 */
+  const swapWaitMs = payload => (payload.photo ? Math.max(90000, 60000 + Math.round(String(payload.photo.data).length / 8192) * 1000) : 60000);
   async function gasCall(payload) {
     // 0524R1-2：第二個參數（可不給）＝呼叫的人已經核對過的登入設定（提供建議比對作者）→ 用那一份的金鑰，不再另讀（中間換人會錯送）。
     //   函式開頭那行不改：很多舊測試照這一行抓函式
@@ -1550,7 +1560,7 @@
     const cfg = useCfg || await getConfig();
     if (!cfg || !cfg.deviceKey || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { ok: false, offline: true };
     // 1號第2任 0.4.73 讀碼中1（第8任）：照片、錄音（myFile）用 base64 傳，長錄音在緬甸網路 20 秒常傳不完 → 跟報告檔一樣給 60 秒
-    const ms = payload && payload.action === 'farmerReport' ? 150000 : payload && (payload.action === 'trialReportFile' || payload.action === 'myFile' || payload.action === 'plantSave') ? 60000 : 20000; // 0.4.94 中4：種植資料存檔 20 秒不夠，改 60 秒 // 0.4.77 種植紀錄 Word 含全部照片，給 120 秒
+    const ms = payload && payload.action === 'photoSwap' ? swapWaitMs(payload) : payload && payload.action === 'farmerReport' ? 150000 : payload && (payload.action === 'trialReportFile' || payload.action === 'myFile' || payload.action === 'plantSave') ? 60000 : 20000; // 0.4.94 中4：種植資料存檔 20 秒不夠，改 60 秒 // 0.4.77 種植紀錄 Word 含全部照片，給 120 秒
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     let timer = null;
     // 有的手機按了取消，連線還是卡著不結束 → 時間到就不等它了，不然一直寫「存檔中」、也不能登出（做法同 core.js 的 post）
@@ -1570,6 +1580,7 @@
       // 0.5.19 B4（第18任抓BUG）：種植資料、照片錄音、Word、進度這些直接查後台的，收到登入失效原本只印一行字、不帶回登入頁 → 跟同步走同一條路
       //   （onLoginExpired 會比對送出時的金鑰：換人登入了就不動；打卡填到一半先保留表單）
       const sentKey = cfg.deviceKey; // 送出時的金鑰
+      if (data && data.code === 'BAD_LOGIN' && payload && payload.action === 'photoSwap') FarmSwap.answered(); // 後台回答了、沒有收：登入頁不可以說「可能已經換好了」
       if (data && data.code === 'BAD_LOGIN' && typeof onLoginExpired === 'function') await onLoginExpired(sentKey, (data.message || '登入已失效／ဝင်ရောက်မှု သက်တမ်းကုန်ပြီ') + '。沒上傳的資料還在手機裡，重新登入後會自動補傳。／မတင်ရသေးသော အချက်အလက်များ ဖုန်းထဲတွင် ရှိနေပါသေးသည်၊ ပြန်ဝင်ပြီးပါက အလိုအလျောက် ဆက်တင်ပေးပါမည်။');
       return data;
     } catch (e) {
@@ -1634,6 +1645,8 @@
     } catch (e) { toast('下載失敗，請再試／မအောင်မြင်'); btn.textContent = label; } finally { btn.disabled = false; }
   }
 
+  /** 首頁的進度和過往紀錄最近讀的那一次（swapReread 要等它讀完，才知道裡面列著哪幾筆） */
+  let closeReading = Promise.resolve();
   function showCloseProgress() {
     const sel = document.getElementById('closeFarmer'), cid = sel ? sel.value : '';
     const current = () => !!sel && sel.value === cid, list = state.mineAll || state.closeList || [];
@@ -1649,8 +1662,10 @@
     }
     else { gb.hidden = true; gb.innerHTML = ''; }
     renderSeedBox(cid);
-    renderProgress(cid, { box: $n('closeProgress'), current, list, home: true });
-    renderHistory(cid, $n('closeHistory'), { current, list }); // 0.4.73 董事長：點進去要有之前拜訪過的紀錄及照片及錄音
+    const progress = renderProgress(cid, { box: $n('closeProgress'), current, list, home: true });
+    const history = renderHistory(cid, $n('closeHistory'), { current, list, swap: true }); // swap：每一筆下面放「換照片」。0.4.73 董事長：點進去要有之前拜訪過的紀錄及照片及錄音
+    closeReading = Promise.all([progress, history]);
+    return closeReading;
   }
 
   /* ───── 0.4.73 董事長「我的進度：點進去要有之前拜訪過的紀錄及照片及錄音」「結案：要有之前的照片、留言、錄音、地址、詳細過往失敗成功的紀錄」─────
@@ -1671,8 +1686,13 @@
     // 0.4.75 田間打卡看別人負責的農民：帶 scope:'field'（後台農民任何業務都能讀；盤商、種子商照舊只限負責人）
     try { r = await gasCall(Object.assign({ action: 'myFile', cid, fileId, kind }, scope ? { scope } : {})); } catch (e) { r = null; }
     if (!r || !r.ok || !r.data) return { err: r && r.offline ? '要有網路／အင်တာနက် လိုသည်' : r && r.timeout ? '網路太慢，請再按一次／အင်တာနက် နှေးနေသည်၊ ထပ်နှိပ်ပါ' : (r && r.message) || '讀取失敗，請再按一次／ဖတ်ရှုမှု မအောင်မြင်ပါ၊ ထပ်နှိပ်ပါ' };
-    const ks = Object.keys(fileCache); if (ks.length >= FILE_CACHE_MAX) delete fileCache[ks[0]]; // 物件的字串鍵照放入順序，第一個是最早的
-    return (fileCache[key] = { url: `data:${r.mime || (kind === 'photo' ? 'image/jpeg' : 'audio/wav')};base64,${r.data}` });
+    return keepFile(key, r.mime || (kind === 'photo' ? 'image/jpeg' : 'audio/wav'), r.data);
+  }
+  /** 下載過的照片、錄音留著，同一次開網頁不用再抓；太多就丟最早的（物件的字串鍵照放入順序，第一個是最早的） */
+  function keepFile(key, mime, data) {
+    const keys = Object.keys(fileCache);
+    if (keys.length >= FILE_CACHE_MAX) delete fileCache[keys[0]];
+    return (fileCache[key] = { url: `data:${mime};base64,${data}` });
   }
   const TRIAL_PILL = { 成功: 'ok', 失敗: 'late', 結束: 'wait', 進行中: 'wait' };
   /** 0.4.75 收起過往紀錄框（換掉讀取記號，還在讀的結果回來也不會再打開） */
@@ -1872,7 +1892,7 @@
       // 0.4.81（第10任）：待確認那筆的照片、錄音也不列（跟後台 Word 一致：待確認不放照片）
       + (v.closeHidden === '待確認' ? '' : `${(v.photos || []).length || v.audio ? '<br>' : ''}${(v.photos || []).map((id, i) => `<button type="button" class="btn2 small" data-hph="${esc(id)}`
         + `">📷 照片 ${pno(v, i)}／ဓာတ်ပုံ ${pno(v, i)}</button>`).join(' ')}`
-        + `${v.audio ? ` <button type="button" class="btn2 small" data-hau="${esc(v.audio)}">🔊 錄音 အသံဖိုင်</button>` : ''}`) + '</li>').join('');
+        + `${v.audio ? ` <button type="button" class="btn2 small" data-hau="${esc(v.audio)}">🔊 錄音 အသံဖိုင်</button>` : ''}`) + swapButtonHtml(v, o) + '</li>').join('');
     const closeTop = o.closeFirst ? `<h3>結案／စာရင်းပိတ်</h3>${pendTop ? '<p class="sub">結案等主管審核，通過後才顯示內容／စာရင်းပိတ်မှု မန်နေဂျာ အတည်ပြုပြီးမှ ပြမည်</p>' : cv ? closeBlockHtml(cv) : '<p class="sub">還沒結案／စာရင်းမပိတ်ရသေး</p>'}` : '';
     // 0.4.81（2號後台對齊）：待確認那筆的照片不在生長過程露出（結案文字已藏，也不會被當成「採收」）
     const tlTop = o.timeline ? growthTimelineHtml(hid.length ? all.map(v => v.closeHidden === '待確認' ? Object.assign({}, v, { photos: [] }) : v) : all, o.plantDate, o.cropDays) : ''; // 0.4.78 生長過程時間軸（種植資料、田間打卡、結案共用）
@@ -1887,10 +1907,11 @@
       const audioHtml = withAudio.length ? `<h3>之前的錄音<span class="my">ယခင် အသံသွင်းချက်များ</span></h3><ul>${withAudio.map(audioRow).join('')}</ul>` : '';
       return tlTop + trialsHtml + audioHtml;
     }
+    const swapRule = visits.indexOf('data-swapv') >= 0 ? `<p class="sub">${SWAP_RULE}</p>` : '';
     return `${tlTop}${closeTop}<h3>${o.closeFirst ? '之前的田間報告／ယခင် ကွင်းဆင်း အစီရင်ခံစာ' : '過往紀錄／ယခင် မှတ်တမ်း'}</h3>${head}`
       + trialsHtml
       + `<p class="sub">拜訪紀錄 共 ${r.total || 0} 筆${r.more ? '（只列最近 50 筆）' : ''}${o.oldFirst ? '，由舊到新' : ''}；照片、錄音按了才下載／ဓာတ်ပုံ၊ အသံ နှိပ်မှ ဒေါင်းမည်（စုစုပေါင်း မှတ်တမ်း ${r.total || 0}）${r.more ? '（နောက်ဆုံး ၅၀ ခုသာ ပြထားသည်）' : ''}${o.oldFirst ? '၊ အဟောင်းမှ အသစ်သို့' : ''}：</p>`
-      + (visits ? `<ul>${visits}</ul>` : '<p>還沒有拜訪紀錄／မှတ်တမ်း မရှိသေး</p>');
+      + swapRule + (visits ? `<ul>${visits}</ul>` : '<p>還沒有拜訪紀錄／မှတ်တမ်း မရှိသေး</p>');
   }
   async function renderHistory(cid, el, opts) {
     const o = opts || {}, current = o.current || (() => true);
@@ -1931,6 +1952,7 @@
     el.innerHTML = histHtml(r, o.timeline ? Object.assign({}, o, { plantDate: f.plantDate, cropDays: cropDaysOf(f.crop, state.optsGrow || state.options) }) : o); // 0.4.78 時間軸推算用種植日期
     el.querySelectorAll('[data-hph]').forEach(b => b.addEventListener('click', () => swapButtonForFile(b, cid, 'photo', o.scope)));
     el.querySelectorAll('[data-hau]').forEach(b => b.addEventListener('click', () => swapButtonForFile(b, cid, 'audio', o.scope)));
+    el.querySelectorAll('[data-swapv]').forEach(button => button.addEventListener('click', () => openSwap(button.dataset.swapv)));
     return true; // 抓BUG第28輪 手機1：讀到了（renderPlantHistory 靠這個分辨讀到／失敗）
   }
   /**
@@ -1950,6 +1972,8 @@
     }
     if (kind === 'photo') {
       const img = document.createElement('img'); img.src = x.url; img.alt = label; img.className = 'hphoto';
+      // 圖上記著這是哪個檔：之後這一張被換掉，才認得出「按開的這張已經是舊的」（historyBehind）
+      img.dataset.hfile = b.dataset.hph;
       bindPhotoZoom(img, label);
       b.replaceWith(img);
     } else {
@@ -4789,25 +4813,34 @@
   /**
    * 這張照片不是打卡當天拍的。同一天拍的都算正常：早上在田裡拍、中午回來才打卡（董事長 2026-12-16；原本超過 10 分鐘就標）。
    * 半夜 23:58 拍、00:05 打卡，日子不同但只差幾分鐘，也不算。後台 visitCheck_ 會把以前存的照同一條重看
+   * visitAt（換照片才有）＝那次拜訪的時間，手機時鐘的毫秒：三天前的拜訪今天補拍，要跟三天前比，不是跟現在比
    */
-  function notShotToday(taken) {
-    const now = new Date();
+  function notShotToday(taken, visitAt) {
+    const now = visitAt ? new Date(visitAt) : new Date();
     const otherDay = fmtTime(taken).slice(0, 10) !== fmtTime(now).slice(0, 10);
     return otherDay && Math.abs(now.getTime() - taken.getTime()) > 10 * 60 * 1000;
   }
-  function photoCheck(source, info, taken) {
-    const old = taken && notShotToday(taken);
+  function photoCheck(source, info, taken, visitAt) {
+    const old = taken && notShotToday(taken, visitAt);
+    // 換照片一律寫出哪天拍的，主管才看得出是後來補的；「現場拍攝」只有打卡當場拍的才算
+    if (source === '相機' && visitAt) return '拍攝 ' + fmtTime(taken || new Date()) + (old ? '，非當下拍攝' : '');
     // 寫出拍攝時間：總經理把拜訪改回真的去的那天，後台才知道照片是同一天（visitCheck_）
     if (source === '相機') return old ? '拍攝 ' + fmtTime(taken) + '，非現場即時拍攝（可能是相簿舊圖）' : '現場拍攝';
     return albumCheck(info, taken, old);
   }
   /** 按儲存時重看用。寫在 processPhoto 外面：寫在裡面會一直抓著那張照片的畫布，12 張多佔約 36 MB 記憶體 */
   const recheckOf = (source, info, taken) => () => photoCheck(source, info, taken);
-  async function processPhoto(file, source) {
+  /** 換照片的浮水印：第一個字就寫「換照片」，主管一看就知道是後來補的。定位超過 2 分鐘的不印，可能還是上一位客戶的田 */
+  function swapStamp(source, info, taken, check) {
+    if (source !== '相機') return ['換照片｜相簿｜' + albumHead(info, taken), info.lat !== null ? `照片定位 ${info.lat}, ${info.lng}` : '照片沒有定位'];
+    const place = gpsStale() ? '無定位' : `${state.gps.lat}, ${state.gps.lng} ±${state.gps.acc}m`;
+    return ['換照片｜' + mmStamp(), place].concat(/非當下拍攝/.test(check) ? ['⚠ ' + check] : []);
+  }
+  async function processPhoto(file, source, visitAt) {
     const info = exifInfo(await readBytes(file.slice(0, 256 * 1024)));
     // iPhone 會把照片裡的拍攝時間拿掉，這時改看檔案時間
     const taken = info.date || (file.lastModified ? new Date(file.lastModified) : null);
-    const check = photoCheck(source, info, taken);
+    const check = photoCheck(source, info, taken, visitAt);
 
     const img = await loadImage(file);
     const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -4817,10 +4850,10 @@
     const ctx = cv.getContext('2d');
     ctx.drawImage(img, 0, 0, w, h);
     URL.revokeObjectURL(img.src);
-    const lines = source === '相機'
+    const lines = visitAt ? swapStamp(source, info, taken, check) : source === '相機'
       ? [mmStamp(), state.gps ? `${state.gps.lat}, ${state.gps.lng} ±${state.gps.acc}m` : '無定位']
       : ['相簿上傳｜' + albumHead(info, taken), info.lat !== null ? `照片定位 ${info.lat}, ${info.lng}` : '照片沒有定位']; // 提交前審查 Q1：浮水印跟檢查文字同一套（沒拍攝時間不寫「拍攝 檔案時間」）
-    if (source === '相機' && check !== '現場拍攝') lines.push('⚠ ' + check);
+    if (source === '相機' && !visitAt && check !== '現場拍攝') lines.push('⚠ ' + check);
     const fs = Math.max(14, Math.round(w / 40));
     ctx.font = `600 ${fs}px sans-serif`;
     ctx.fillStyle = 'rgba(0,0,0,.45)';
@@ -5941,6 +5974,7 @@
       if (state.view && state.view !== 'setup' && !(state.view === 'visit' && formDirty())) showLogin('登入已失效（可能在別的畫面登出了），請重新登入／ဝင်ရောက်မှု သက်တမ်းကုန် (အခြားနေရာတွင် ထွက်သွားခြင်း ဖြစ်နိုင်)၊ ပြန်ဝင်ပါ');
       return;
     }
+    if (typeof FarmSwap === 'object') FarmSwap.loginNow(cfg); // 別的分頁換人登入了：前一位選好的照片不能留在畫面上
     // 0.4.91 中4：延後登出期間（打卡中登入失效、保留表單）不上傳、不再跳提示，只更新待上傳筆數；不在打卡畫面了（例如重新整理過）就補做登出
     const lost = state.loginLost || (await Store.getMeta('loginLost'));
     if (lost && lost.key === cfg.deviceKey) {
@@ -6046,7 +6080,7 @@
     // 0.4.54 第6任檢查：同一支手機換人登入，別人的紀錄不列、不算「沒上傳」（上傳本來就只送自己帳號的，算進來會永遠掛著）
     const qcfg = (await Store.getMeta('config')) || {};
     const all = (await Store.allVisits()).filter(v => !v.account || !qcfg.account || v.account === qcfg.account).sort((a, b) => queueMs(b) - queueMs(a)); // 提交前審查 Q5：照顯示的時間排
-    const pending = all.filter(v => v.status === 'pending');
+    const pending = all.filter(notSentYet);
     const needRedo = v => v.status === 'rejected' && !v.putAway; // putAway：業務說已經重新打卡，不再提醒
     const rejected = all.filter(needRedo).length;
     const ticks = (await mineTicks()).length; // 只算自己帳號的打勾（自行審查 S1）
@@ -6065,15 +6099,17 @@
       // 緬文自己一行：跟中文排同一行的話牌子會變寬，360 寬的手機把旁邊的「田間打卡」擠成一個字一行（第30任 程式審查）
       hw.innerHTML = left ? `⏳ ${pending.length + ticks} 筆沒上傳<span class="my">မတင်ရသေး</span>` : rejected ? `⚠ ${rejected} 筆被拒<span class="my">ပယ်ခံရ</span>` : '';
     } // 第24任 第六批①
-    $('queueList').innerHTML = all.filter((v, i) => i < 12 || needRedo(v)).map(v => { // 第28任：被拒的就算比較舊也列出來（要看得到原因）
+    // 第28任：被拒的就算比較舊也列出來（要看得到原因）。還沒上傳的也全部列：拍錯照片要在這裡換
+    const shown = all.filter((v, i) => i < 12 || needRedo(v) || notSentYet(v) || (v.swapDropped || []).length > 0); // 換的照片沒有收的也是，紅字不可以自己不見
+    $('queueList').innerHTML = shown.map(v => {
       const d = new Date(queueMs(v) + 390 * 60000); // 0.5.16 第2輪 低：緬甸時間（下面用 getUTC*），手機時區不是緬甸也不會差一天；第29任 時間不符調查 M5：加上存檔時的時差，跟後台記的拜訪時間一樣
-      const tag = v.status === 'uploaded' ? '<span class="pill ok">已上傳 တင်ပြီး</span>'
+      const tag = v.status === 'uploaded' && !swapLost(v) ? '<span class="pill ok">已上傳 တင်ပြီး</span>'
         : v.putAway ? '<span class="pill">已收起<br>ခေါက်သိမ်းပြီး</span>' : v.status === 'rejected' ? '<span class="pill late">被拒 ပယ်ခံရ</span>' : '<span class="pill wait">等上傳 စောင့်နေ</span>';
       const n = Array.isArray(v.photos) && v.photos.length ? v.photos.length : (v.photoCount || (v.photo ? 1 : 0));
       // 0.4.91 低4：照片張數用上傳後記的（扣掉讀不到的）；錄音沒傳成就不寫秒數
       const what = [n ? `照片 ${n} ပုံ` : '', v.audioSec && !v.audioLost ? `錄音 ${v.audioSec} 秒 အသံ` : '', v.text ? '打字 စာ' : '', v.prices && v.prices.length ? `價格 ${v.prices.length} ဈေး` : ''].filter(Boolean).join('・'); // 0.4.94 低2 加緬文
       // 0.4.91 低4：後台說客戶已經不存在（被刪）→ 這筆的結案、試作沒收，標出來
-      const miss = seasonDropHtml(v) + (v.missingCustomer ? '<br><small class="err">客戶已不存在，結案／試作沒收，請洽主管／ဖောက်သည် မရှိတော့ပါ၊ စာရင်းပိတ်မှု／နှိုင်းယှဉ်မှု လက်မခံပါ၊ မန်နေဂျာကို မေးမြန်းပါ</small>' : '')
+      const miss = seasonDropHtml(v) + swapDropHtml(v) + (v.missingCustomer ? '<br><small class="err">客戶已不存在，結案／試作沒收，請洽主管／ဖောက်သည် မရှိတော့ပါ၊ စာရင်းပိတ်မှု／နှိုင်းယှဉ်မှု လက်မခံပါ၊ မန်နေဂျာကို မေးမြန်းပါ</small>' : '')
         + (v.closingDropped && !v.missingCustomer ? `<br><small class="err">${esc(v.closingDropped)}${hasMy(v.closingDropped) ? '' : '／စာရင်းပိတ်မှု လက်မခံပါ၊ မန်နေဂျာကို မေးပါ'}</small>` : '') // 0.5.16 第1輪：結案沒收要讓業務知道
         + (v.trialDropped && !v.missingCustomer ? `<br><small class="err">${esc(v.trialDropped)}${hasMy(v.trialDropped) ? '' : '／နှိုင်းယှဉ် စတင်／ပြီးဆုံးမှု လက်မခံပါ၊ မန်နေဂျာကို မေးပါ'}</small>` : '') // 0.5.19 B1：試作開始／結束沒收也要讓業務知道
         + (needRedo(v) && v.rejectReason ? `<br><small class="err">${esc(v.rejectReason)}</small>` : '') // 第28任保哥式審查：被拒的寫出原因（例如「拜訪農民一定要有照片…請重新打卡並拍照」）
@@ -6082,6 +6118,8 @@
         + `</small>${miss}</span>${tag}</li>`;
     }).join('') || '<li class="empty">還沒有紀錄／မှတ်တမ်း မရှိသေး</li>';
     const list = $('queueList');
+    addSwapButtons(list, shown);
+    swapUploaded(all);
     if (rejected && list.querySelectorAll) list.querySelectorAll('[data-putaway]').forEach(b => b.addEventListener('click', () => putAwayRejected(b.dataset.putaway)));
   }
   /**
@@ -6103,6 +6141,186 @@
     catch (e) { toast('沒有存成功，請再試一次／မသိမ်းနိုင်ပါ၊ ထပ်စမ်းပါ'); return; }
     await renderQueue();
   }
+
+  /* ───── 換拍錯的照片（視窗在 swap.js；董事長 2026-12-24，第30任） ─────
+     兩個入口：上傳清單、過往紀錄，每一筆有照片的下面一顆「換照片」。能不能換由後台說，這裡只決定按鈕要不要出現 */
+  /** 更新那一刻可能舊網頁配到新程式，少一個檔就當作沒有這個功能 */
+  const swapReady = () => typeof FarmSwap === 'object' && typeof FarmCore.blobToBase64 === 'function';
+  const SWAP_LABEL = '換照片<span class="my">ဓာတ်ပုံ အစားထိုးရန်</span>';
+  const SWAP_RULE = '拍錯照片可以換：自己打的卡，按那一筆下面的「換照片」。結案送給主管以後就不能換。<span class="my">ရိုက်မှားသော ဓာတ်ပုံကို အစားထိုးနိုင်ပါသည် - ကိုယ်တိုင် မှတ်တမ်းတင်ထားသော သွားရောက်မှုဆိုလျှင် ထိုမှတ်တမ်းအောက်ရှိ 「ဓာတ်ပုံ အစားထိုးရန်」 ကို နှိပ်ပါ။ စာရင်းပိတ်မှုကို မန်နေဂျာထံ ပို့ပြီးနောက် ဓာတ်ပုံ အစားထိုး၍ မရတော့ပါ။</span>';
+  /** 過往紀錄：自己打的卡、有照片的才放 */
+  function swapButtonHtml(visit, opts) {
+    const mine = opts.swap && swapReady() && visit.staff === viewer.name && (visit.photos || []).length;
+    return mine ? `<br><button type="button" class="btn2 small" data-swapv="${esc(visit.id)}">${SWAP_LABEL}</button>` : '';
+  }
+  /** 上傳清單：被拒的不放，那筆不會再送，要重新打卡 */
+  function addSwapButtons(list, shown) {
+    if (!swapReady()) return;
+    const countOf = visit => (visit.status === 'pending' ? (visit.photos || []).length : visit.status === 'uploaded' ? Number(visit.photoCount) || 0 : 0);
+    shown.forEach((visit, at) => {
+      if (!countOf(visit)) return;
+      const button = document.createElement('button');
+      Object.assign(button, { type: 'button', className: 'btn2 small', innerHTML: SWAP_LABEL });
+      button.addEventListener('click', () => openSwap(visit.id));
+      list.children[at].firstElementChild.append(document.createElement('br'), button);
+    });
+  }
+  /** 後台沒有收換的那幾張（例如上傳慢了，結案已經先確認）：寫在那一筆下面，同一個原因的寫在一起。後台說的原因是「中文／緬文」，拆開放進各自那一句 */
+  function swapDropHtml(visit) {
+    const nosOf = {};
+    (visit.swapDropped || []).forEach(drop => { nosOf[drop.why] = (nosOf[drop.why] || []).concat(drop.no); });
+    return Object.keys(nosOf).map(why => {
+      const nos = nosOf[why].join('、'), [zh, ...my] = why.split('／'), whyMy = my.length ? `（${esc(my.join('／'))}）` : '';
+      return `<br><small class="err">第 ${nos} 張換的照片沒有收（${esc(zh)}）<span class="my">ဓာတ်ပုံ ${nos} ကို အစားထိုးရန် ရွေးထားသော ပုံသစ်ကို စနစ်က လက်မခံခဲ့ပါ${whyMy}</span></small>`;
+    }).join('');
+  }
+  /** 對照農民的照片是哪一邊的（中文、緬文）：打字裡「【別間公司：西批】（照片 2、3）」→ 第 2、3 張是「對照組：西批」。沒寫的不猜 */
+  function photoSides(text) {
+    const sides = {};
+    String(text || '').split('\n').forEach(row => {
+      const head = CMP_HEAD_RE.exec(row);
+      if (!head) return;
+      const company = head[1].split('：')[1] || '';
+      const side = head[1] === '自己的' ? ['公司內部', 'ကုမ္ပဏီအတွင်းပိုင်း']
+        : ['對照組' + (company && '：' + company), 'နှိုင်းယှဉ်အုပ်စု' + (company && ' - ' + company)];
+      cmpPhotoNos(row).forEach(no => { sides[no] = side; });
+    });
+    return sides;
+  }
+  /** 已經上傳的照片：看過的不用再下載。客戶改派以後「過往紀錄」那條路讀不到，所以走換照片自己的 */
+  async function swapPicture(visitId, fileId, login) {
+    const key = 'photo:' + fileId;
+    if (fileCache[key]) return fileCache[key];
+    let answer;
+    try { answer = await gasCall({ action: 'photoSwap', op: 'photo', visitId, fileId }, login); } catch (e) { answer = null; }
+    if (answer && answer.ok && answer.data) return keepFile(key, answer.mime || 'image/jpeg', answer.data);
+    return { err: (answer && !answer.timeout && answer.message) || '這張沒有讀到／ဤပုံကို မရယူနိုင်သေးပါ' };
+  }
+  /** 這位的結案被主管退回、還沒重新送：換好照片要提醒，不然他以為換了照片就算重新送了。照紅框重新填好、在手機等上傳的不用再提醒 */
+  async function closingLeft(cid) {
+    const ofHim = id => String(id) === String(cid);
+    try {
+      const home = await Store.getMeta('home');
+      if (!((home && home.rejected) || []).some(one => ofHim(one.cid))) return false;
+      return !(await myVisits()).some(visit => visit.closing && visit.status === 'pending' && ofHim(visit.farmerId));
+    } catch (e) { return false; } // 只是少一句提醒
+  }
+  /** 在手機裡換好、還沒傳上去的那幾筆 */
+  const swapSending = new Set();
+  /** 後台那邊照片換過了的那幾筆：過往紀錄如果還列著它，上面的「照片」按鈕是換掉的那張，要重讀一次（swapReread） */
+  const swapStale = new Set();
+  /** 換好了。還沒上傳的就趕快傳（上傳清單會跟著重畫）；已經上傳的，後台已經換好了 */
+  function afterSwap(where, id, no) {
+    if (where !== 'phone') { swapArrived(id, no).catch(e => noteErr('換照片', e)); return; }
+    swapSending.add(id);
+    requestBackgroundSync();
+    syncNow();
+  }
+  /**
+   * 每次重畫上傳清單都來看：在手機裡換好的那筆傳上去了嗎。傳上去了，過往紀錄上還是換掉的那張，要重讀（沒換過照片的人，這裡什麼都不會做）。
+   * 網頁重新開過就不記得剛才換過哪幾筆，所以每次都照手機裡的補記：那一筆上還留著換過那一份的，就是在等傳上去
+   */
+  function swapUploaded(visits) {
+    visits.filter(visit => (visit.swapKeep || []).length).forEach(visit => swapSending.add(visit.id));
+    const arrived = visits.filter(visit => swapSending.has(visit.id) && visit.status === 'uploaded' && !(visit.swapKeep || []).length);
+    arrived.forEach(visit => { swapSending.delete(visit.id); swapStale.add(visit.id); });
+    swapReread().catch(e => noteErr('換照片', e));
+  }
+  /** 第幾張後來換好了：上傳清單那一筆「換的照片沒有收」的紅字，把這一張的收掉 */
+  async function swapArrived(id, no) {
+    let had = false;
+    await Store.updateVisit(id, visit => {
+      const dropped = (visit && visit.swapDropped) || [], left = dropped.filter(drop => drop.no !== no);
+      had = left.length < dropped.length;
+      return had ? Object.assign({}, visit, { swapDropped: left }) : null;
+    });
+    if (had) await renderQueue();
+  }
+  /** 視窗關掉。changed：這一筆在後台那邊的照片換過了（或可能換過了） */
+  async function swapClosed(changed, id) {
+    if (!changed) return;
+    swapStale.add(id);
+    await swapReread();
+  }
+  /** 過往紀錄上這一筆的「換照片」按鈕（自己打的卡，每一筆下面的按鈕記著拜訪編號）。沒有列著這一筆就沒有 */
+  function historyButton(id) {
+    const history = document.getElementById('closeHistory');
+    return history ? Array.from(history.querySelectorAll('[data-swapv]')).find(button => button.dataset.swapv === id) : undefined;
+  }
+  /** 過往紀錄現在列著這一筆嗎 */
+  function historyLists(id) {
+    return !!historyButton(id);
+  }
+  /**
+   * 視窗讀到後台現在的那幾張（photos）。過往紀錄上這一筆列的檔，有後台現在已經沒有的＝那邊是舊的，要重讀。
+   * 過往紀錄正在讀就等它讀完再比：還在「讀取中」的時候看，會當成沒有列著，讀回來的又是換以前的那一份。
+   * 按開看過的照片已經從按鈕換成圖（data-hfile 記著是哪個檔），一樣要比：被換掉的常常就是他按開看的那一張
+   */
+  async function historyBehind(id, photos) {
+    await closeReading.catch(() => {});
+    const button = historyButton(id), row = button && button.closest('li'), now = photos.map(photo => photo.id);
+    return !!row && Array.from(row.querySelectorAll('[data-hph], [data-hfile]')).some(listed => now.indexOf(listed.dataset.hph || listed.dataset.hfile) < 0);
+  }
+  let swapRereading = false;
+  /**
+   * 照片換過的那幾筆，過往紀錄還列著才重讀一次，不然按「照片 2」看到的是換掉的那張。
+   * 沒有列著的不用管：之後再打開那一位，本來就是重新讀的。例：正在看農民乙，農民甲那筆傳好了，乙的紀錄不動、打開的照片都還在。
+   * 人不在首頁（正在打下一位的卡）先記著，回首頁再讀；沒讀到（訊號不好）也記著，下次重畫上傳清單再試
+   */
+  async function swapReread() {
+    if (swapRereading || !swapStale.size) return;
+    swapRereading = true;
+    let read = false;
+    try {
+      await closeReading.catch(() => {}); // 過往紀錄正在讀：等它讀完，才知道裡面列著哪幾筆
+      if (state.view !== 'home') return;
+      read = await rereadStale(Array.from(swapStale));
+    } finally { swapRereading = false; }
+    // 讀的途中同一筆又換好一張（又記進名單）：這一次讀到的是換以前的，還要再讀。上面那個記號一放下來就馬上看，中間不留空檔
+    if (read && swapStale.size) await swapReread();
+  }
+  /** 重讀名單上這幾筆（過往紀錄沒有列著就不用讀）。先從名單拿掉再讀，途中又記進來的才分得出來；沒讀到就放回名單，下次再試。回有沒有讀到 */
+  async function rereadStale(ids) {
+    swapStale.clear();
+    let read = false;
+    try { read = !ids.some(historyLists) || await rereadClose(); } finally { if (!read) ids.forEach(id => swapStale.add(id)); }
+    return read;
+  }
+  /** 重讀眼前這一位的進度和過往紀錄。先撐住原本的高度，畫面才不會跳到別的地方；沒讀到就把原本那份放回去（打開的照片都還在），回 false */
+  async function rereadClose() {
+    const parts = [$n('closeProgress'), $n('closeHistory')], before = Array.from(parts[1].childNodes);
+    parts.forEach(part => { part.style.minHeight = part.offsetHeight + 'px'; });
+    try {
+      const read = await showCloseProgress();
+      if (read[1] !== false) return true;
+      parts[1].innerHTML = '';
+      before.forEach(node => parts[1].appendChild(node));
+      return false;
+    } finally { parts.forEach(part => { part.style.minHeight = ''; }); }
+  }
+  const swapTools = {
+    store: Store, esc, config: getConfig, ask: gasCall, picture: swapPicture, sides: photoSides, zoom: bindPhotoZoom, closeLeft: closingLeft, done: afterSwap, noteErr,
+    closed: (changed, id) => swapClosed(changed, id).catch(e => noteErr('換照片', e)),
+    behind: historyBehind,
+    toBase64: blob => FarmCore.blobToBase64(blob),
+    /** visitMs＝拜訪時間（校正過的毫秒）：換回手機時鐘再比，照片的拍攝時間也是手機時鐘 */
+    process: (file, source, visitMs) => processPhoto(file, source, visitMs - usableOffset(state.clockOff)),
+    keep: (fileId, data) => keepFile('photo:' + fileId, 'image/jpeg', data),
+    aim: () => { if (gpsStale()) locate({ keep: true }); },
+    clock: () => Date.now() + usableOffset(state.clockOff),
+    newId: () => randTag() + '_' + Date.now().toString(36),
+    timeOf: visit => queueMs(visit),
+    showTime: ms => fmtTime(new Date(ms - usableOffset(state.clockOff))),
+    /** 後台的拜訪時間（緬甸時間的字）→ 校正過的毫秒；看不懂就當成現在，由後台照那筆的日期再判斷一次 */
+    parseTime: text => Date.parse(String(text).slice(0, 16).replace(' ', 'T') + ':00+06:30') || swapTools.clock()
+  };
+  function openSwap(visitId) { if (swapReady()) FarmSwap.open(visitId, swapTools); }
+  const swapOpen = () => typeof FarmSwap === 'object' && FarmSwap.isOpen();
+  const swapUnsaved = () => typeof FarmSwap === 'object' && FarmSwap.unsaved();
+  /** 被帶回登入頁時照片還沒換上去：打卡會自動補傳，換照片不會，要多講一句（showLogin 會接在後面）。沒收到回答的可能已經換好了，不能說還沒有 */
+  const swapLostNote = () => (!swapUnsaved() ? '' : FarmSwap.maybeDone()
+    ? '\n剛才那張可能已經換好了，也可能沒有換成。登入後請再打開「換照片」看一次。／စောစောက ရွေးထားသော ပုံသစ်ဖြင့် အစားထိုးပြီးသား ဖြစ်နိုင်သလို၊ အစားမထိုးနိုင်ခဲ့ခြင်းလည်း ဖြစ်နိုင်ပါသည်။ အကောင့် ပြန်ဝင်ပြီးနောက် 「ဓာတ်ပုံ အစားထိုးရန်」 ကို ပြန်ဖွင့်ပြီး ပုံသစ် ဖြစ်နေပြီလား စစ်ကြည့်ပါ။'
+    : '\n剛剛選的照片還沒有換上去，登入後請再換一次。／ခုနက ရွေးထားသော ဓာတ်ပုံဖြင့် အစားမထိုးရသေးပါ၊ အကောင့် ပြန်ဝင်ပြီးနောက် ဓာတ်ပုံ အစားထိုးခြင်းကို အစမှ ပြန်လုပ်ပါ။');
 
   /* ───── 小提示 ───── */
   let toastTimer, toastHoldUntil = 0, toastQueued = null, toastQueueTimer = null;
@@ -6134,13 +6352,14 @@
 
   /* ───── 手機返回鍵、重新整理（第29任 人性化 A1） ─────
      原本整個網頁對瀏覽器來說只有一頁：按手機的返回鍵就直接離開，填到一半的打卡連照片一起不見，也沒有問。
-     做法：有東西開著（大圖、建議框、解鎖設定、修改種植資料、種子包數打了沒存、打卡畫面）時，在瀏覽紀錄墊兩格；
+     做法：有東西開著（大圖、換照片、建議框、解鎖設定、修改種植資料、種子包數打了沒存、打卡畫面）時，在瀏覽紀錄墊兩格；
      按返回鍵先用掉一格，我們就關掉最上面那一個（打卡畫面等於按「↩ 首頁」，有填東西照樣會問）。
      為什麼要兩格：瀏覽器不讓網頁困住人，業務沒碰畫面之前我們補墊的不算數，連按第二下會直接離開；
      所以先墊好第二格，等他碰了畫面再補滿。
      首頁沒開任何東西時不墊，返回鍵照平常離開 */
   const BACK_ACTIONS = {
     photo: () => { document.getElementById('bigPhoto').hidden = true; },
+    swap: () => FarmSwap.leave(),
     feedback: () => document.getElementById('feedbackCancel').click(),
     unlock: () => document.getElementById('setLater').click(),
     plant: () => cancelPlantEdit(),
@@ -6151,8 +6370,9 @@
   function topLayer() {
     const isOpen = id => { const box = document.getElementById(id); return !!box && !box.hidden; };
     const plantEditing = state.view === 'home' && plantEditDirty(), seedTyped = state.view === 'home' && typedSeeds().length > 0;
-    if (isOpen('lockScreen')) return state.view === 'visit' || plantEditing || seedTyped ? 'lock' : '';
+    if (isOpen('lockScreen')) return state.view === 'visit' || plantEditing || seedTyped || swapOpen() ? 'lock' : '';
     if (isOpen('bigPhoto')) return 'photo';
+    if (swapOpen()) return 'swap';
     if (isOpen('feedbackBox')) return 'feedback';
     if (isOpen('unlockSet')) return 'unlock';
     if (state.view === 'visit') return 'visit';
@@ -6200,7 +6420,7 @@
   /** 重新整理、關掉網頁：有還沒存的內容，請瀏覽器先問一聲（視窗文字由瀏覽器決定；iPhone 不支援） */
   function askBeforeUnload(ev) {
     if (dialing) return;
-    const unsaved = (state.view === 'visit' && formDirty()) || plantEditDirty() || typedSeeds().length > 0 || seedSending.size > 0 || seedUnsaved.size > 0;
+    const unsaved = (state.view === 'visit' && formDirty()) || plantEditDirty() || typedSeeds().length > 0 || seedSending.size > 0 || seedUnsaved.size > 0 || swapUnsaved();
     if (!unsaved) return;
     ev.preventDefault();
     ev.returnValue = '';
@@ -6225,7 +6445,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261223-185157'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261225-230757'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
@@ -6317,7 +6537,7 @@
           const plantEditing = !$n('plForm').hidden || typedSeeds().length > 0 || seedUnsaved.size > 0;
           const ae = typeof document !== 'undefined' && document.activeElement, typing = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')); // 正在打字（建議、任務等其他欄位）也先不重整
           const fbOpen = !!($n('feedbackBox') && $n('feedbackBox').hidden === false), busyNet = !!state.loggingIn || (Number(state.netBusy) || 0) > 0;
-          return { ok: state.view !== 'visit' && !syncing && !plantEditing && !typing && !fbOpen && !busyNet, plantEditing };
+          return { ok: state.view !== 'visit' && !syncing && !plantEditing && !typing && !fbOpen && !busyNet && !swapOpen(), plantEditing };
         };
         // 0520R1-1（GPT）：送出更新後原本固定 0.6 秒就重整、不再檢查——這段時間業務切到打卡畫面開始填，照樣被重整 → 重整「當下」再檢查一次，不行就每秒再看，可以了才重整
         const reloadWhenSafe = first => setTimeout(() => { if (safeNow().ok) location.reload(); else reloadWhenSafe(false); }, first ? 600 : 1000);
