@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261226-213738">
+<meta name="app-build" content="build-20261226-230553">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -289,6 +289,7 @@ header.homehdr{position:relative}
 .hvhide{border:1px solid var(--chili);background:var(--surface);color:var(--chili);border-radius:99px;font:inherit;font-size:.85rem;padding:4px 12px;min-height:36px;cursor:pointer} .hvhide .my{font-size:.7rem;margin-left:4px}
 .cmpg{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 10px} .cmpg h4{margin:0 0 6px;font-size:1rem} .cmpg textarea{width:100%;min-height:70px;margin-top:6px} .cmpg input{width:100%;margin-bottom:6px} .cmpbtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .cmpbtns .btn2{min-height:44px}
 #meetBody.cmp #mediaRow,#meetBody.cmp #againBtn,#meetBody.cmp #noteBox{display:none} /* 第27任：對照農民三組拍照、三段打字 */
+#meetBody.fixonly #recBtn,#meetBody.fixonly #recHint,#meetBody.fixonly #noteBox{display:none} /* 結案更正：只改結案的內容 */
 .ffacts{margin:4px 0 6px;padding:6px 8px;list-style:none;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:.85rem;border:1px solid var(--line);border-radius:8px} .ffacts li{overflow-wrap:anywhere} /* 第27任：選農民後的種植日期、面積、種子、備註 */
 .ffacts b .my{display:inline;margin-left:4px} /* 第28任：欄位名稱的緬文跟在中文後面同一行（「種植日期 စိုက်ရက်：…」） */
 .vage{font-weight:700;font-size:.85rem;overflow-wrap:anywhere} .vage.r{color:var(--chili)} .vage.y{color:var(--turmeric)} .vage.g{color:var(--paddy)} /* 多久沒回訪的顏色（r 太久、y 快到了、g 最近有去），天數在 app.js QUIET_DAYS */
@@ -349,7 +350,7 @@ body:not([data-view="home"]) #iosTip,body:not([data-view="home"]) #androidTip{di
 header.homehdr{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;text-align:left}
 header.homehdr h1{flex:1;min-width:0;font-size:1.1rem;line-height:1.25} header.homehdr h1 .my{display:inline;margin-left:6px;font-size:.72rem}
 .hdricon{flex:none;min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:inherit;font-size:1.25rem;line-height:1;cursor:pointer}
-.progress .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:6px 0} .progress .pgrid .btn2.small{width:100%;margin:0} .progress .pgrid .hphoto{display:block;width:100%;height:120px;object-fit:cover;border-radius:8px} /* 第26任：上次拜訪的照片（一排可放 2～3 張，點開看原圖之前先看小張） */
+#fixText{white-space:pre-line} .progress .pgrid,#fixBox .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:6px 0} .progress .pgrid .btn2.small,#fixBox .pgrid .btn2.small{width:100%;margin:0} .progress .pgrid .hphoto,#fixBox .pgrid .hphoto{display:block;width:100%;height:120px;object-fit:cover;border-radius:8px} /* 第26任：上次拜訪的照片（一排可放 2～3 張，點開看原圖之前先看小張） */
 .hdricon:disabled{opacity:.35;cursor:default} /* 第26任：↩ 沒有上一頁時變灰 */
 .hdricon[aria-expanded="true"]{background:var(--paddy-soft);border-color:var(--paddy)}
 #hdrWait{flex:none;min-height:44px;font-size:.85rem;padding:2px 10px;line-height:1.2;max-width:9.5em} #hdrWait .my{display:block;font-size:.7rem;margin:0}
@@ -409,7 +410,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 /* 第25任（老闆選 C）：下拉選單是主要的；下面搜尋框縮小、虛線框、淡底，看得出是「另一個選擇」（字仍 16px，iPhone 點了不會放大畫面） */
 .fpick2{margin:8px 0} .fpick2 input{min-height:40px;padding:6px 10px;font-size:16px;border:1.5px dashed var(--line);background:transparent} .fpick2 input::placeholder{font-size:.9rem} .fpick2 #farmerNewBtn{min-height:44px}
 /* 第24任 第六批⑭ */ #unlockBtn{min-height:44px} #profileTitle{min-height:44px;display:flex;align-items:center;flex-wrap:wrap}
-/* 第24任 第七批 C */ .rejbox{border:2px solid var(--chili);background:var(--chili-soft);border-radius:12px;padding:10px 12px;margin-bottom:14px} .rejbox h2{margin:0 0 6px;color:var(--chili);font-size:1.05rem} .rejbox button{display:block;width:100%;min-height:48px;text-align:left;border:1px solid var(--chili);background:var(--bg);border-radius:10px;padding:8px 12px;margin-top:6px;cursor:pointer} .rejbox .sub{display:block;font-size:.9rem}
+/* 第24任 第七批 C */ .rejbox{border:2px solid var(--chili);background:var(--chili-soft);border-radius:12px;padding:10px 12px;margin-bottom:14px} .rejbox h2{margin:0 0 6px;color:var(--chili);font-size:1.05rem} .rejbox button + h2{margin-top:16px} .rejbox button{display:block;width:100%;min-height:48px;text-align:left;border:1px solid var(--chili);background:var(--bg);border-radius:10px;padding:8px 12px;margin-top:6px;cursor:pointer} .rejbox .sub{display:block;font-size:.9rem} .rejstop+.rejstop{margin-top:12px} .rejstop p{margin:4px 0 0} .rejbox .rejstop button{text-align:center}
 </style>
 </head>
 <body>
@@ -778,7 +779,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <summary id="profileTitle">客戶資料／ဖောက်သည် အချက်အလက်</summary>
       <div class="fields">
         <!-- 0.4.82 董事長截圖：結案（審核過）的客戶從下拉消失後，新增時要能「快速帶入舊客戶資料」：只列自己負責、已結案、同類型的；帶基本資料，作物、品種、代碼、種植日期、目前面積、GPS 不帶（新一季重填）；存檔照舊建新客戶 -->
-        <div id="quickFillBox" hidden><label class="lab" for="quickFill">從已結案的舊客戶帶入<span class="my">စာရင်းပိတ်ပြီး ဖောက်သည်ဟောင်းမှ ယူမည်</span></label>
+        <div id="quickFillBox" hidden><label class="lab" for="quickFill">從舊客戶帶入<span class="my">ဖောက်သည်ဟောင်း၏ အချက်အလက် ယူထည့်မည်</span></label>
           <select id="quickFill"></select>
           <p class="sub" id="quickFillTip">只帶名字、電話、地區、鎮、村、地址等基本資料；作物、品種、種植日期、目前面積要重填，存檔會建一位新客戶／နာမည်၊ ဖုန်း၊ ဒေသ၊ မြို့နယ်၊ ကျေးရွာ၊ လိပ်စာ အခြေခံ အချက်အလက်သာ ယူမည်။ သီးနှံ၊ မျိုး၊ စိုက်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်၊ သိမ်းလျှင် ဖောက်သည်အသစ် ဖြစ်မည်</p>
           <p class="sub" id="quickSeasonTip" hidden>選了就是幫這位農民開始下一季：編號不變，作物、代碼、種植日期、目前面積要重填<span class="my">ရွေးလိုက်လျှင် ဤလယ်သမားအတွက် နောက်စိုက်ရာသီ စတင်ခြင်း ဖြစ်သည် - နံပါတ် မပြောင်းပါ၊ သီးနှံ၊ ကုဒ်၊ စိုက်သည့်ရက်၊ လက်ရှိ ဧက ပြန်ဖြည့်ရမည်</span></p></div>
@@ -906,6 +907,11 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
         <div class="cmpbtns"><button type="button" class="btn2" data-cmpcam="別家">📷 拍照<span class="my">ဓာတ်ပုံရိုက်</span></button><button type="button" class="btn2" data-cmpalb="別家">🖼 照片上傳<span class="my">ဓာတ်ပုံတင်</span></button><span class="sub" data-cmpn="別家"></span></div>
         <textarea id="cmpNote2" maxlength="600" placeholder="別間公司的作物怎麼樣／အခြားကုမ္ပဏီ သီးနှံ အခြေအနေ" aria-label="別間公司的紀錄／အခြားကုမ္ပဏီ မှတ်တမ်း"></textarea></div>
       <!-- 第28任 2026-11-21 董事長「別的作物這邊不需要，可以移除」：原本的「③ 別的作物」（作物名稱、拍照、照片上傳、紀錄）拿掉，只留自己的、別間公司兩組 -->
+    </div>
+    <!-- 第四批 F1：主管退回的結案改好重送。沒有加拍＝更正，原本的照片沿用（按了才下載）；有加拍＝又去了一趟，照平常算一次拜訪 -->
+    <div class="tip" id="fixBox" hidden>
+      <p id="fixText"></p>
+      <div class="pgrid" id="fixPhotos"></div>
     </div>
     <div class="two media2" id="mediaRow">
       <label class="big" id="photoBtn">

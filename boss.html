@@ -216,6 +216,10 @@ footer.wrap{margin-top:24px}
 .admin .admcust>summary{cursor:pointer}
 .admin .admrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .admin .admrow input,.admin .admrow select{max-width:100%}
+.admin .handbox{border:0;margin:0;padding:0;min-width:0}
+.admin .rejpanel{min-width:0} .admin .rejpanel>p,.admin .rejpanel>ul,.admin .rejpanel>b{flex:1 0 100%;margin:4px 0;min-width:0;overflow-wrap:anywhere}
+.admin .rejpanel>p:empty{display:none}
+.admin .rejpanel .rbtns{flex-wrap:wrap} .admin .rejpanel .rbtns .btn{flex:1 1 220px}
 /* 抓BUG第27輪 主管2、3（第29任）：選項接了緬文變很長，下拉撐出手機畫面（整頁可以左右滑）→ 標題和下拉包的 label 不超過一列，下拉不超過 label */
 .admin .admrow label,.aidiag label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:100%;min-width:0}
 .admin .admrow label select,.aidiag select{min-width:0;max-width:100%}
@@ -258,7 +262,7 @@ footer.wrap{margin-top:24px}
 #app .review .closemsg.err{color:var(--chili);font-weight:700}
 #app .review .closemsg:empty{display:none}
 .rejpanel{border:1.5px solid var(--chili);border-radius:12px;margin:10px 0 0;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px} .rejpanel legend{font-weight:700;color:var(--chili)}
-.rjc{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:99px;cursor:pointer} .rjc input{width:20px;height:20px}
+.rjc{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:99px;cursor:pointer;white-space:nowrap} .rjc .my{white-space:normal} .rjc input{width:20px;height:20px}
 .rejpanel textarea{width:100%;min-height:70px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px} .rejpanel .rbtns{flex-basis:100%}
 .bigphoto{position:fixed;top:0;right:0;bottom:0;left:0;z-index:60;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;cursor:zoom-out} .bigphoto img{max-width:100%;max-height:calc(100vh - 130px);object-fit:contain} .bigphoto .sub{color:#ddd} .bigphoto{overflow:auto} .bignote{color:#fff;text-align:center} .bignote~img{max-height:calc(100vh - 190px)} /* 抓BUG第18輪 主管4：圖片＋說明字＋「另存檔案」要擠得進一個螢幕高（矮螢幕原本按鈕被切掉） */
 .cmp2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0} .cmp2 .cmpcol{min-width:0;border:2px solid var(--line);border-radius:10px;padding:6px} .cmp2 .cmpcol h4{margin:0 0 4px} .cmp2 .pre{overflow-wrap:anywhere;margin:4px 0} .cmp2 .photos,.cmp2 .rphotos{min-width:0} /* 第28任 2026-11-22 對照農民拜訪左右兩欄（履歷、審核卡、最新拜訪卡片） */
@@ -300,6 +304,7 @@ input,select,textarea{font-size:16px}
 /* 第七批 H：登入框 16px（登入表單原本自己的樣式比較小）；緬文小字、標籤至少 12px */ #loginForm input{font-size:16px} #app .my,#login .my,.pill .my,.tab .my{font-size:max(12px,.75em)} .badge{font-size:12px}
 .my{font-size:max(12px,.75em)!important} /* 第七批 H：所有緬文小字至少 12px（含標題、頁尾） */
 .my.myrow{display:block;margin-left:0} .my.myin{display:inline;margin-left:4px} /* 第30任：整句的緬文自己一行；打字內容裡標題的緬文跟在後面 */
+.rtags .fixline{display:block;margin:4px 0 0}
 </style>
 </head>
 <body>

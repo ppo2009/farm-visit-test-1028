@@ -599,6 +599,7 @@
   // 跟 farmers／trials 在同一個交易寫進快取（Store.applyServer），清理也在同一個交易讀它判斷——寫回失敗就讀到舊的 known，自然不會誤清。
   // R19（GPT 01）：R18 讓後台送全部編號，別的業務拿得到別人客戶的臨時編號（含建立者登入金鑰前 6 碼）、資料量也跟著全公司長大 →
   //   改成手機問（buildAsk：只問自己手機上還留著的）、後台只回答這些。答案都是「這個編號、這筆拜訪」的事實，留著舊的也不會錯。
+  //   例外：退回的結案更正以後，同一筆會從「已退回」變回「待確認」。更正還沒傳上去以前不看答案（pruneLocalTrials 先擋著），傳上去時後台會給新的
   //   客戶：後台客戶快取有他的 tempId，或 known.customers 有他 → 清；有待上傳拜訪、或後台沒說收到 → 留著
   const knownHas = (ex, k, id) => !!(ex.known && Array.isArray(ex.known[k]) && ex.known[k].indexOf(id) >= 0);
   async function pruneLocalCustomers() {

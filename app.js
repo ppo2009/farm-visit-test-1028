@@ -870,7 +870,7 @@
   function latestVisitDay(serverDay, cid, mine) {
     // 0.4.91 低2：cid 可以給 [正式編號, 臨時編號]——剛新增的客戶，手機拜訪記的是 T_ 臨時編號，上傳後後台給正式編號（2 號在 customerOut_ 加 tempId）；舊後台沒有 tempId 照舊
     const ids = [].concat(cid).filter(Boolean);
-    const own = (mine || []).filter(v => v && v.status !== 'rejected' && ids.indexOf(v.farmerId) >= 0 && Number(v.deviceTime) > 0).map(v => mmDay(0, Number(v.deviceTime))); // 0520R4 I4：被後台拒收（不會進後台）的不算
+    const own = (mine || []).filter(visit => visit && !isFix(visit) && visit.status !== 'rejected' && ids.indexOf(visit.farmerId) >= 0 && Number(visit.deviceTime) > 0).map(visit => mmDay(0, Number(visit.deviceTime))); // 0520R4 I4：被後台拒收（不會進後台）的不算
     return [String(serverDay || '').slice(0, 10)].concat(own).filter(d => /^\d{4}-\d\d-\d\d$/.test(d)).sort().pop() || '';
   }
   const visitAgeHtml = (lastVisit, today, who) => { const a = visitAge(lastVisit, today, who); return `<span class="vage ${a.lv}">${esc(a.text)}</span>`; };
@@ -1355,7 +1355,7 @@
     setSelect($n('plCrop'), crops, f.crop || '', '— 選擇作物 သီးနှံရွေးပါ —');
     const cos = o.seedCompanies || [], v = String(f.variety || '');
     const co = cos.find(c => v === c || v.indexOf(c + ' ') === 0) || '';
-    setSelect($n('plCo'), cos.map(c => ({ value: c, text: c })), co || (cos.length ? '' : v), '— 選擇種子公司 ကုမ္ပဏီရွေးပါ —');
+    setSelect($n('plCo'), companiesFor(KIND_CAT[f.kind], cos).map(company => ({ value: company, text: company })), co || (cos.length ? '' : v), '— 選擇種子公司 ကုမ္ပဏီရွေးပါ —');
     $n('plCo').dataset.old = v; // 沒換公司就保留原本的品種（品種開頭是公司名）
     $n('plCode').value = f.varCode || ''; $n('plDate').value = f.plantDate || '';
     $n('plNow').value = f.areaNow == null ? '' : f.areaNow; $n('plMax').value = f.areaMax == null ? '' : f.areaMax;
@@ -1405,6 +1405,7 @@
     const d = String($n('plDate').value || '');
     if (touched('plantDate') && d && d > mmDay(365)) return '種植日期不能超過一年後／စိုက်သည့်ရက်သည် တစ်နှစ်နောက်ပိုင်း ထက် မကျော်ရပါ';
     if (touched('plantDate') && d && d < mmDay(-730)) return '種植日期不能早於 2 年前，請確認年份／စိုက်ရက် နှစ်နှစ်ထက် မစောရ၊ နှစ်ကို စစ်ပါ'; // 0533 C2
+    if (ch && ch.clear.indexOf('varCode') >= 0) return CODE_NEEDED; // 原本有代碼的不能清空；本來就沒有的舊資料照樣能改別的欄
     return '';
   }
   /** 種植資料中1、低4（第8任）：跟表單一開始的值比，只送改過的；改成空白的放 clear（後台才知道是刻意清掉，不是沒帶到值） */
@@ -2319,6 +2320,7 @@
    *   pend＝這個月、而且正在看的是這個月才算；newN＝新客戶（後台已建好正式客戶的臨時編號不算）；custN＝這個月後台還沒算到的客戶；allPending＝全部未上傳（總拜訪不分月份）
    */
   function pendingCounts(myList, farmers, today, cur) {
+    myList = (myList || []).filter(visit => !isFix(visit)); // 更正不是又去了一次
     const thisMonth = String(today || '').slice(0, 7);
     const pendAll = (myList || []).filter(v => v && v.status === 'pending' && mmDay(0, v.deviceTime).slice(0, 7) === thisMonth);
     const pend = (cur && cur.month && cur.month !== thisMonth) ? [] : pendAll;
@@ -2551,7 +2553,7 @@
     const ids = [task.cid, who.tempId].filter(Boolean), sentDay = String(task.at || '').slice(0, 10);
     const due = /^逾期回訪/.test(task.text) ? String(who.nextDue || '') : '';
     return (state.myVisitList || []).some(v => {
-      if (!v || v.status !== 'pending' || ids.indexOf(v.farmerId) < 0) return false;
+      if (!v || isFix(v) || v.status !== 'pending' || ids.indexOf(v.farmerId) < 0) return false;
       const day = mmDay(0, Number(v.deviceTime));
       if (sentDay && day >= sentDay) return true;
       if (day <= String(who.lastVisit || '')) return false;
@@ -2789,6 +2791,15 @@
     const crops = (state.options ? state.options.crops : []).map(c => ({ value: c, text: cropText(c) }));
     setSelect(el, crops, keep, '— 選擇作物 သီးနှံရွေးပါ —');
   }
+  const isKnownYou = company => /known-?you|農友/i.test(String(company));
+  /** 這一類農民可以選哪幾間種子公司（董事長 0.4.50：一般農民用其他公司的種子，對照、推廣用農友的種子）。選單沒有合的就照舊全列；
+   *  結案、店家、還沒分類的舊資料不管。新增農民、修改種植資料共用；後台 companiesFor_ 是同一套，測試拿同一組情境比 */
+  function companiesFor(cat, cos) {
+    const own = cat === '試作' || cat === '推廣';
+    if (!own && cat !== '農戶') return cos;
+    const fit = cos.filter(company => isKnownYou(company) === own);
+    return fit.length ? fit : cos;
+  }
   /** 品種屬於哪間種子公司：品種的值寫成「公司名 品種名（代碼）」，看開頭是不是公司名 */
   const coOf = (name, cos) => cos.find(c => name === c || String(name).indexOf(c + ' ') === 0) || '';
   function fillVarieties(keep) {
@@ -2799,14 +2810,12 @@
     // 0.4.31：先選種子公司。帶進舊資料（keep）時從品種名稱推回公司；選單沒有公司時這一欄藏起來，照舊只選品種
     let co = keep !== undefined && value ? coOf(value, cos) : $('pVarCo').value;
     // 0.4.50 董事長：「一般農民用其他公司的種子，試作、推廣用農友的種子」→ 公司選單跟著類別：一般拜訪不列農友，試作／推廣只列農友（只有一間就直接選好）
-    const isKY = c => /known-?you|農友/i.test(String(c));
     const own = state.cat === '試作' || state.cat === '推廣';
-    const shown = own ? cos.filter(isKY) : state.cat === '農戶' ? cos.filter(c => !isKY(c)) : cos;
-    const list0 = shown.length ? shown : cos; // 選單沒有農友時照舊全列，不會變成空的
+    const list0 = companiesFor(state.cat, cos);
     // 自動帶公司只對「新增客戶」：舊客戶存好的公司不能被偷改（不然存檔會被當成改了資料）
     if (keep === undefined && $('farmer').value === '__new') {
-      if (own && list0.length === 1 && !isKY(co)) co = list0[0];
-      else if (state.cat === '農戶' && isKY(co)) co = '';
+      if (own && list0.length === 1 && !isKnownYou(co)) co = list0[0];
+      else if (state.cat === '農戶' && isKnownYou(co)) co = '';
     } else if (own && !co && list0.length === 1 && $('farmer').value === '__new') co = list0[0];
     setSelect($('pVarCo'), list0.map(c => ({ value: c, text: c })), cos.indexOf(co) >= 0 ? co : '', '— 全部公司 ကုမ္ပဏီအားလုံး —');
     $('pVarCo').parentElement.hidden = !cos.length;
@@ -2910,17 +2919,37 @@
     await setCat(want);
   }
 
+  /*
+   * 手機慢的時候，點了一個沒反應、又點別的：打開的是最後點的那一個。
+   * 快速打卡、盤商結案、主管退回的紅框要先讀手機資料才打開表單，先點的可能比較晚讀完，不可以蓋過後點的，也不可以兩個都不開（第四批第三段，第 2、3 輪審查）
+   */
+  let openTaps = 0;
+  /** 點了一下，要打開拜訪表單。latest：還是不是最後點的那一下。open：打開那一類的表單 */
+  function tapToOpen() {
+    let tap = ++openTaps;
+    return {
+      latest: () => tap === openTaps,
+      open(cat, customerId) {
+        const opening = openVisit(cat, customerId);
+        tap = openTaps; // openVisit 自己也算一下：首頁選單是直接叫它的
+        return opening;
+      }
+    };
+  }
   /**
    * 0.4.63 董事長「執行任務清單點進去，一般拜訪／試作／推廣要改死，不要三個都能切」：
    * 從清單（任務、日程）進來時先算好類別——有進行中的試作就是試作、推廣就是推廣、都沒有是一般拜訪；盤商、種子商照原類別——再鎖死
    */
   async function openFromList(cid, type) {
+    const tap = tapToOpen();
     let cat = type === '盤商' || type === '種子商' ? type : '農戶';
     if (cat === '農戶' && cid) cat = await farmerCatOf((await customerById(cid)) || { id: cid }); // 0.5.09 有分類照分類，沒有才看進行中的試作
+    if (!tap.latest()) return;
     state.lockNext = true;
-    await openVisit(cat, cid);
+    await tap.open(cat, cid);
   }
   async function openVisit(cat, customerId) {
+    const tap = ++openTaps;
     state.cat = cat; state.entryCat = cat; state.catManual = false; state.dealerClose = false;
     state.closeOnly = !!state.closeNext; state.closeNext = false; // 0.4.57 從「我的進度」結案進來
     if (state.closeOnly) state.catManual = true; // 結案畫面不自動切到試作
@@ -2934,6 +2963,7 @@
     resetForm();
     await loadOptions();
     await loadFarmers();
+    if (tap !== openTaps) return; // 讀資料的時候又點了別的：由後點的那一個打開
     if (customerId) {
       // 0.4.24：客戶不在名單（已結案、或名單還沒同步到）時提示，不默默留一個空白的選農民欄
       if ([...$('farmer').options].some(o => o.value === customerId)) { $('farmer').value = customerId; onFarmerChange(); }
@@ -3016,19 +3046,55 @@
     // 種完的舊季（C012#1）、已經開始下一季的不列：一位農民同時只能種一季
     const free = c => String(c.id).indexOf('#') < 0 && !(state.allCustomers || []).some(x => x.id === c.id);
     const list = ((await Store.getMeta('endedMine')) || []).filter(c => (c.type || '農民') === want && mine(c) && free(c));
+    const cat = state.cat, plain = await plainFarmers(String(cfg.name || ''));
+    if (cat !== state.cat) return; // 等的時候又換了類別：讓後面那次畫
     if (state.season) { box.hidden = true; return; } // 從「開始下一季」進來的：是哪一位已經定了
-    state.quickList = list;
-    $n('quickFillTip').hidden = !isDealerCat(); // 店家：照舊建一家新的；農民：幫他開始下一季
-    $n('quickSeasonTip').hidden = isDealerCat();
-    box.hidden = !list.length; // 沒有舊客戶就不顯示
-    sel.innerHTML = '<option value="">— 選一位帶入（可不選） တစ်ဦး ရွေးပြီး ထည့်ပါ (မရွေးလည်းရ) —</option>' + list.map(c => { const tv = [c.town, c.village].filter(Boolean).join('・');
-      return `<option value="${esc(c.id)}">${esc(c.name || '（未命名）（အမည် မရှိသေး）')}｜${esc(c.id)}${tv ? '｜' + esc(tv) : ''}</option>`; }).join('');
+    state.quickList = list.concat(plain);
+    paintQuickTip();
+    box.hidden = !state.quickList.length; // 沒有舊客戶就不顯示
+    sel.innerHTML = '<option value="">— 選一位帶入（可不選） တစ်ဦး ရွေးပြီး ထည့်ပါ (မရွေးလည်းရ) —</option>' + quickOptions(list, plain);
     sel.value = '';
+  }
+  /** 看是不是同一個人：同名、同電話；沒留電話的比鎮、村，不要把同名的別人當成他 */
+  const personKey = farmer => [farmer.name, telDigits(farmer.phone) || [farmer.town, farmer.village].join('・')].join('｜');
+  /** 新增對照、推廣農民時，可以帶入的一般農民：自己負責、還在往來的（剛新增還沒上傳的也算）。另外建一筆是董事長同意的做法（見 loadFarmers）。
+   *  這個人已經建過同一類的（還在做、或已結案）就不列：再抄一次會變成第三筆，上一季的資料接不上 */
+  async function plainFarmers(me) {
+    const cat = state.cat;
+    if (cat !== '試作' && cat !== '推廣') return [];
+    const mine = (state.allCustomers || []).filter(farmer => (farmer.type || '農民') === '農民' && (farmer.pending || String(farmer.staff || '') === me));
+    const already = new Set(), plain = [];
+    for (const farmer of mine.concat((await Store.getMeta('endedMine')) || [])) if (await farmerCatOf(farmer) === cat) already.add(personKey(farmer));
+    for (const farmer of mine) if (await farmerCatOf(farmer) === '農戶' && !already.has(personKey(farmer))) plain.push(Object.assign({}, farmer, { plain: true }));
+    return plain;
+  }
+  /** 只有已結案的那一組時照舊一長串；有一般農民才分兩組，分開寫清楚 */
+  function quickOptions(ended, plain) {
+    const optionOf = cust => {
+      const place = [cust.town, cust.village].filter(Boolean).join('・');
+      return `<option value="${esc(cust.id)}">${esc(cust.name || '（未命名）（အမည် မရှိသေး）')}｜${esc(pendingMark(cust) || cust.id)}${place ? '｜' + esc(place) : ''}</option>`;
+    };
+    if (!plain.length) return ended.map(optionOf).join('');
+    const group = (word, list) => (list.length ? `<optgroup label="${esc(wordBi(word))}">${list.map(optionOf).join('')}</optgroup>` : '');
+    return group('已結案的農民', ended) + group('一般農民', plain);
+  }
+  /** 選單下面那句：店家、一般農民＝另外建一位；已結案的農民＝幫他開始下一季；兩種都有、還沒選就先不寫 */
+  function paintQuickTip(picked) {
+    const shown = picked ? [picked] : state.quickList || [];
+    const somePlain = shown.some(cust => cust.plain), allPlain = somePlain && shown.every(cust => cust.plain);
+    $n('quickFillTip').hidden = !(isDealerCat() || allPlain);
+    $n('quickSeasonTip').hidden = isDealerCat() || somePlain;
   }
   function applyQuickFill() {
     if (state.lockedOut) return; // 解鎖沒過：不能一位一位看舊客戶的電話地址（第30任，抓BUG第30輪）
     const c = (state.quickList || []).find(x => x.id === $n('quickFill').value);
-    if (!isDealerCat()) { if (c) beginSeason(c); else cancelSeason(); return; } // 農民：就是幫他開始下一季，編號不變
+    if (!isDealerCat()) {
+      if (c && c.plain) copyFarmer(c); // 一般農民要多做對照、推廣：另外建一位
+      else if (c) beginSeason(c); // 已結案的：就是幫他開始下一季，編號不變
+      else cancelSeason();
+      paintQuickTip(c);
+      return;
+    }
     if (!c) return;
     QUICK_KEYS.forEach(k => { const el = $n(PROFILE_INPUTS[k]); el.value = c[k] == null ? '' : String(c[k]); });
     if (c.area && $n('pArea').value !== String(c.area)) { try { $n('pArea').insertAdjacentHTML('beforeend', `<option value="${esc(c.area)}">${esc(areaBi(c.area))}</option>`); } catch (e) { /* 舊頁面 */ } $n('pArea').value = c.area; } // 選單裡沒有的舊地區也放回去
@@ -3096,6 +3162,7 @@
     if (val !== prev) saveNote.failText = ''; // 存失敗後把內容刪光再換人，不會走到上面的清表單
     if (prev && val !== prev && hasPrices) { $('priceRows').innerHTML = ''; addPriceRow(); refreshPriceBtn(); }
     state.farmerVal = val;
+    if (fixing && fixing.cid !== val) endFix(); // 換了人就不是剛才那筆的更正
     endSeason(); // 換了人就不是剛才那位的下一季；從「開始下一季」進來的，選好之後才記（openNextSeason）
     const box = $('profileBox');
     Object.values(PROFILE_INPUTS).forEach(id => { $n(id).value = ''; }); // 0.4.71 用 $n：舊頁面沒有鎮、村也不當
@@ -3190,7 +3257,7 @@
     let trials = [];
     for (const cat of ['試作', '推廣']) { const t = await activeTrialFor(cid, cat); if (t) trials.push(Object.assign({ cat }, t)); }
     const local = await progressLocalVisits(cid);
-    const local5 = local.slice(0, 5); // R12-03（GPT 中）：等確認判斷看全部（local）；只有畫面顯示取最近 5 筆
+    const local5 = local.filter(visit => !isFix(visit)).slice(0, 5); // R12-03（GPT 中）：等確認判斷看全部（local）；只有畫面顯示取最近 5 筆
     if (!current()) return; // 2號 0.4.69 低4（第8任）：查試作、本機拜訪的途中已經收起或換人 → 不要再把卡片打開寫「讀取中」
     if (superseded()) return; // 0518R2-4
     const tok = {}; box._loadTok = tok; // 這一次讀取的記號：後面判斷「卡片現在還是我寫的讀取中嗎」（比 innerHTML 字串可靠，瀏覽器會改寫跳脫字）
@@ -3570,6 +3637,8 @@
     const read = async () => {
       const byCat = {}, trials = [];
       for (const cat of ['試作', '推廣']) { const t = await activeTrialFor(cid, cat); byCat[cat] = t || null; if (t) trials.push(Object.assign({ cat }, t)); }
+      // 業務的表單開著時總經理改了類型（對照改推廣）：他只有這一件，用哪一類的畫面都算到它，不然會自動打開「開始新的」、多開一件
+      if (trials.length === 1) ['試作', '推廣'].forEach(cat => { byCat[cat] = byCat[cat] || trials[0]; });
       // 0518R4-3：這位（正式、臨時編號都算）在後台快取裡的全部試作的 held
       // 0518R6 待確認 1（GPT）：正式 → 臨時編號也算（跟 closeUnknownNow 同一組）
       const cids = new Set([cid]);
@@ -3595,10 +3664,13 @@
    */
   async function withoutRejected(cid, visits) {
     if (!visits.some(v => v && v.closing && v.status === 'uploaded')) return visits;
-    const back = (((await Store.getMeta('home')) || {}).rejected || []).find(x => x && x.id && String(x.cid) === String(cid));
-    const sent = back && visits.find(v => v.id === back.id);
-    if (!sent) return visits;
-    return visits.filter(v => !(v.closing && v.status === 'uploaded' && v.deviceTime <= sent.deviceTime));
+    // 同一位可能有兩張：自己那張還沒改好、又有一張選錯人送的，看最晚那一張
+    const backs = (((await Store.getMeta('home')) || {}).rejected || []).filter(back => back && back.id && String(back.cid) === String(cid));
+    const sentOf = back => visits.find(visit => visit.id === back.lastFix) || visits.find(visit => visit.id === back.id); // 更正過又被退回的，看最後一次更正那筆
+    const sent = backs.map(sentOf).filter(Boolean);
+    if (!sent.length) return visits;
+    const latest = Math.max(...sent.map(visit => visit.deviceTime));
+    return visits.filter(v => !(v.closing && v.status === 'uploaded' && v.deviceTime <= latest));
   }
   /** 送出結案前最後一次讀名單時，這位的種植日期（askSowDate 用）。state.allCustomers 是打開表單時讀的，途中主管改過就舊了 */
   let plantDateNow = { cid: '', date: '' };
@@ -4553,15 +4625,18 @@
     return '';
   }
   /** 0.4.82 結案分頁的盤商結案／種子商結案：沒有自己負責的那一類就只提示；有就打開那一類的拜訪畫面（結案、只走已簽約） */
-  async function signCloseOpen(cat) {
+  async function signCloseOpen(cat, tapped) {
     if (cat !== '盤商' && cat !== '種子商') return;
+    const tap = tapped || tapToOpen(); // 從主管退回的紅框進來的：就是紅框那一下
     const me = String(((await getConfig()) || {}).name || '');
     const all = await allKnownCustomers();
+    if (!tap.latest()) return;
     if (!all.some(f => (f.type || '') === cat && (f.pending || !String(f.staff || '') || String(f.staff) === me))) {
       toast(`你沒有負責的${cat}／သင် တာဝန်ယူထားသော ${CAT_MY[cat]} မရှိပါ`); return;
     }
     state.closeGroup = ''; state.closeNext = true; state.signNext = true; state.lockNext = true;
-    await openVisit(cat);
+    await tap.open(cat);
+    if (!tap.latest()) return; // 不要把「盤商結案」的標題寫到後點的那張上面
     const vt = typeof document !== 'undefined' && document.getElementById ? document.getElementById('visitTitle') : null;
     if (vt) vt.textContent = `${cat}結案（簽約） ${cat === '盤商' ? 'ကုန်သည်' : 'မျိုးစေ့ဆိုင်'} စာရင်းပိတ်（စာချုပ်）`; // 第24任 第六批⑫：不再像一般拜訪頁（抽函式跑的舊測試沒有 $）
     refreshDealerSign(); refreshSave();
@@ -5004,6 +5079,7 @@
       照片還在處理中另有「照片處理中」提示（refreshSave 本來就擋）；盤商、種子商、結案不限。新字只有中文，緬文待譯 E9 */
   const PHOTO_CATS = ['農戶', '試作', '推廣', '結案']; // 第28任 2026-11-19 董事長「結案也一定要拍照片，鎖死，每次去農民那邊都要拍照，沒有不能上傳」（結案＝農民結案；盤商、種子商結案照舊不限）
   function photoProblem() {
+    if (fixNow()) return ''; // 更正沿用原本的照片
     if (PHOTO_CATS.indexOf(state.cat) < 0 || !$('farmer').value) return '';
     if (cmpOn()) return cmpProblem();
     return (state.photos || []).length ? '' : '拜訪農民一定要有照片：請先拍照或上傳照片／လယ်သမား သွားရောက်ရာတွင် ဓာတ်ပုံ မဖြစ်မနေ ပါရမည် - အရင် ဓာတ်ပုံရိုက်ပါ သို့မဟုတ် ဓာတ်ပုံတင်ပါ';
@@ -5412,6 +5488,7 @@
 
   /* ───── 儲存＋自動上傳 ───── */
   function refreshSave() {
+    if (fixing) paintFix(); // 加拍、刪照片、換人都會走到這裡：更正還是又去了一趟，跟著變
     if (typeof paintCmp === 'function') { paintCmp(); cmpCompose(); } // 第27任 對照農民：三組畫面、三段打字合成
     if (typeof paintNewTrial === 'function' && state.trialMode === 'start') paintNewTrial(); // 0534：改作物、種子公司、代碼都會叫到這裡 → 品項、品種那一行跟著變（不另外加事件，免得動到 init 接線）
     if (typeof paintOldKind === 'function' && state.trialMode === 'start') paintOldKind(); // 抓BUG第1輪（小助手2）：舊農民改品項，說明跟著變
@@ -5635,7 +5712,7 @@
       noMeet: f.noMeet,
       farmerId,
       tempName,
-      farmerLabel: `【${CAT_LABEL(f.cat)}】${name}${!isNew ? '' : season ? '（下一季）' : '（新）'}`, // 「農戶」畫面上叫「一般拜訪」
+      farmerLabel: `【${isFix(f) ? '結案更正' : CAT_LABEL(f.cat)}】${name}${!isNew ? '' : season ? '（下一季）' : '（新）'}`, // 「農戶」畫面上叫「一般拜訪」
       profile: season ? withoutKept(profile, season, changed) : profile,
       text: f.text,
       stage: f.stage,
@@ -5654,10 +5731,11 @@
     if (visit.trial) visitTrialMeta(visit, f, farmerId, metaFns);
     if (visit.closing && visit.closing.outcome === '簽約') visit.farmerLabel += '・已簽約'; // 上傳清單看得出是簽約結案
     const ctr = visit.closing && visit.closing.trialResult; // 結案填了試作結果 → 手機這件試作馬上算結束
+    const by = isFix(visit) ? visit.closing.fixOf : visit.id; // 更正記原本那筆：後台才答得出來是在等確認、還是又被退回
     if (ctr && ctr.id && !metaFns.localTrials) metaFns.localTrials = cur => {
       const lt = (cur || []).slice();
       const i = lt.findIndex(l => l.id === ctr.id);
-      if (i >= 0) lt[i] = Object.assign({}, lt[i], { ended: true, by: visit.id, acct: visit.account }); else lt.push({ id: ctr.id, ended: true, by: visit.id, acct: visit.account });
+      if (i >= 0) lt[i] = Object.assign({}, lt[i], { ended: true, by, acct: visit.account }); else lt.push({ id: ctr.id, ended: true, by, acct: visit.account });
       return lt;
     };
     visitCustomerMeta(visit, f, farmerId, isNew, profile, changed, metaFns);
@@ -5747,7 +5825,7 @@
       // 還沒上傳的暫存客戶選項文字帶「（新，未上傳 …）」→ 名稱去掉這段（0.5.16 第1輪 低）
       name: isNew ? '' : $('farmer').selectedOptions[0].textContent.split('｜')[0].replace(/（(?:新|下一季)，未上傳[^）]*）/, '').trim(),
       profile: collectProfile(),
-      closing: collectClosing(),
+      closing: fixClosing(collectClosing()),
       plantFailure: plantFailOn() || closePlantFailOn() ? collectFailure() : null, // 一般拜訪的種植失敗；農民結案勾（試作失敗時自動帶同一份）
       noMeet: collectNoMeet(), // 沒見到農民／農民拒絕 → 下次再訪
       text: noMeetOn() ? '' : [cmpNumbered($('note').value.trim()), typeof stageWhyText === 'function' ? stageWhyText() : ''].filter(Boolean).join('\n'), // 0.5.26 沒選階段的原因接在後面
@@ -5779,9 +5857,9 @@
       const box = $n('closeTrialBox'), failClose = typeof closeFailNow === 'function' && closeFailNow();
       if (!confirm(closeConfirmText({ who: optText() || $('pName').value, price: soldValue('cPrice'), yield: soldValue('cYield'), buyer: soldValue('cBuyer'),
         trialOutcome: box && !box.hidden && $n('cTrialOutcome').value ? $n('cTrialOutcome').value : '', priceUnit: ou.priceUnit, yieldUnit: ou.yieldUnit, closeConfirm: !!(state.options && state.options.closeConfirm),
-        fail: failClose, trialCat: box && !box.hidden && state.closeTrial ? state.closeTrial.cat : '' }))) return false; // 抓BUG第1輪（小助手1）：作物失敗、推廣結果的字
+        fail: failClose, trialCat: box && !box.hidden && state.closeTrial ? state.closeTrial.cat : '' }) + fixConfirmText())) return false; // 抓BUG第1輪（小助手1）：作物失敗、推廣結果的字
     }
-    if (dealerSignOn() && !confirm(dealerSignConfirmText(state.cat, optText(), $n('dcNote').value.trim()))) return false;
+    if (dealerSignOn() && !confirm(dealerSignConfirmText(state.cat, optText(), $n('dcNote').value.trim()) + fixConfirmText())) return false;
     if (state.dealerClose && !confirm(dealerCloseConfirmText(state.cat, optText(), $n('dcOutcome').value, $n('dcNote').value.trim()))) return false;
     return true;
   }
@@ -5809,7 +5887,7 @@
     const cfg = await getConfig();
     if (!cfg || !cfg.deviceKey) { if (!own) { showLogin('請先登入／အရင် ဝင်ပါ'); return; } }
     else { const w = saveOwnerClash(own, cfg); if (w) { saveStop(w); return; } }
-    if (gpsStale()) await saveRelocate(moved);
+    if (gpsStale() && !fixNow()) await saveRelocate(moved);
     let why = saveBusyReason(state);
     if (why) { saveStop(why); return; }
     if (moved()) { saveStop('等定位時換了畫面或客戶，這次沒有存，請再按一次儲存／တည်နေရာ စောင့်နေစဉ် စာမျက်နှာ သို့မဟုတ် ဖောက်သည် ပြောင်းသွား၍ မသိမ်းရသေးပါ၊ ထပ်နှိပ်ပါ'); return; }
@@ -5967,6 +6045,7 @@
     $('farmer').value = '';
     $('profileBox').hidden = true;
     Object.values(PROFILE_INPUTS).forEach(id => { $n(id).value = ''; });
+    endFix();
     endSeason();
     // resetTrialForm 已清結案的試作結果、種植失敗勾選（0.5.16 第1輪 R1-02 回報殘留，第2輪核對是誤報：這裡本來就清）
     resetTrialForm();
@@ -6499,7 +6578,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261226-213738'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261226-230553'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');
@@ -6712,20 +6791,56 @@
     const t = typeof document !== 'undefined' && document.getElementById ? document.getElementById('testTag') : null; if (!t) return;
     const h = await Store.getMeta('home'); t.hidden = !!(h && h.env === '正式');
   }
-  /** 第24任 第七批設計版 C：主管退回的結案（後台 home.rejected）放首頁最上面紅框；點了直接打開那筆結案、帶入上次填的內容 */
+  /** 退回單的那一行：哪一位、哪天送的、誰退回的、為什麼 */
+  const rejectedLine = rejected => `<b>${esc(rejected.name || rejected.cid)}</b>（${esc(String(rejected.date || '').slice(5))} 送出 ပို့သည်${rejected.by ? '，' + esc(rejected.by) + ' 退回 ပယ်ချ' : ''}）<span class="sub">原因 အကြောင်းရင်း：${rejected.reason ? biHtml(rejected.reason, rejectMy(rejected.reason)) : '主管沒有寫原因 မန်နေဂျာ အကြောင်းရင်း မရေးထားပါ'}</span>`;
+  /** 退回以後不用重送的（後台 noResend 說是哪一種）：接下來該做什麼 */
+  const NO_RESEND_TEXT = {
+    wrong: ['這一位不用重送。請替對的那一位重新打卡、送結案。',
+      'ဤလယ်သမားအတွက် ထပ်ပို့ရန် မလိုပါ။ တကယ် စာရင်းပိတ်ရမည့် လယ်သမားအတွက် ပြန်လည် မှတ်တမ်းတင်ပြီး စာရင်းပိတ်မှု ပို့ပါ။'],
+    growing: ['他還在種，現在不用重送。等收成了，再照平常打卡送結案。',
+      'ဤလယ်သမားသည် စိုက်နေဆဲဖြစ်၍ ယခု ထပ်ပို့ရန် မလိုသေးပါ။ သူ ရိတ်သိမ်းပြီးမှ ပုံမှန်အတိုင်း မှတ်တမ်းတင်ပြီး စာရင်းပိတ်မှု ပို့ပါ။']
+  };
+  const rejectMark = rejected => `${rejected.id}@${rejected.at}`; // 同一張後來又被退回，要再提醒一次
+  async function notSeenYet(list) {
+    const seen = list.length ? (await Store.getMeta('rejectSeen')) || [] : [];
+    return list.filter(rejected => seen.indexOf(rejectMark(rejected)) < 0);
+  }
+  let justHid = false;
+  async function hideRejected(mark) {
+    if (justHid) return; // 收起一張，下一張馬上移到手指底下：連點兩下不可以把還沒看的那張也收掉，那一位就沒人補送了
+    justHid = true;
+    try {
+      const seen = (await Store.getMeta('rejectSeen')) || [];
+      await Store.setMeta('rejectSeen', seen.concat(mark).slice(-30));
+      await paintRejected();
+    } finally { setTimeout(() => { justHid = false; }, 800); } // 下一張移上來以後才開始算：手機慢的時候要等一下才移上來
+  }
+  function noResendHtml(list) {
+    if (!list.length) return '';
+    return `<h2>主管退回，不用重送（${list.length}）<span class="my">မန်နေဂျာ ပယ်ချသည်၊ ထပ်ပို့ရန် မလိုပါ - ${list.length}</span></h2>` + list.map(rejected => {
+      const [zh, my] = NO_RESEND_TEXT[rejected.noResend] || NO_RESEND_TEXT.wrong;
+      return `<div class="rejstop">${rejectedLine(rejected)}<p>${zh}<span class="my">${my}</span></p>
+        <button type="button" data-rejseen="${esc(rejectMark(rejected))}">知道了<span class="my">သိပြီ</span></button></div>`;
+    }).join('');
+  }
+  /** 第24任 第七批設計版 C：主管退回的結案（後台 home.rejected）放首頁最上面紅框；點了直接打開那筆結案、帶入上次填的內容。
+   *  選錯農民、還在種的不用重送：另外列，寫接下來該做什麼，按「知道了」收起來（原本照樣叫他修改後重送，什麼都不改就能把錯的又送出去） */
   async function paintRejected() {
     const box = typeof document !== 'undefined' && document.getElementById ? document.getElementById('rejBox') : null; if (!box) return;
-    const h = await Store.getMeta('home'), list = (h && Array.isArray(h.rejected)) ? h.rejected : [];
-    box.hidden = !list.length; if (!list.length) { box.innerHTML = ''; return; }
-    box.innerHTML = '<h2>主管退回，請修改後重送（' + list.length + '）<span class="my">မန်နေဂျာ ပယ်ချသည်၊ ပြင်ပြီး ထပ်ပို့ပါ - ' + list.length + '</span></h2>' + list.map((x, i) => `<button type="button" data-rej="${i}`
-      + `"><b>${esc(x.name || x.cid)}</b>（${esc(String(x.date || '').slice(5))} 送出 ပို့သည်${x.by ? '，' + esc(x.by) + ' 退回 ပယ်ချ' : ''}）<span class="sub">原因 အကြောင်းရင်း：${x.reason ? biHtml(x.reason, rejectMy(x.reason)) : '主管沒有寫原因 မန်နေဂျာ အကြောင်းရင်း မရေးထားပါ'}</span></button>`).join('');
+    const home = await Store.getMeta('home'), all = (home && Array.isArray(home.rejected)) ? home.rejected : [];
+    const list = all.filter(rejected => !rejected.noResend), stopped = await notSeenYet(all.filter(rejected => rejected.noResend)), none = !list.length && !stopped.length;
+    box.hidden = none; if (none) { box.innerHTML = ''; return; }
+    const head = '<h2>主管退回，請修改後重送（' + list.length + '）<span class="my">မန်နေဂျာ ပယ်ချသည်၊ ပြင်ပြီး ထပ်ပို့ပါ - ' + list.length + '</span></h2>';
+    box.innerHTML = (list.length ? head + list.map((rejected, i) => `<button type="button" data-rej="${i}">${rejectedLine(rejected)}</button>`).join('') : '') + noResendHtml(stopped);
     box.querySelectorAll('[data-rej]').forEach(b => b.addEventListener('click', () => openRejectedClose(list[Number(b.dataset.rej)])));
+    box.querySelectorAll('[data-rejseen]').forEach(button => button.addEventListener('click', () => hideRejected(button.dataset.rejseen).catch(e => noteErr('主管退回的結案', e))));
   }
   const FAIL_CELLS = { fWeather: 'weather', fTemp: 'temp', fFert: 'fert', fWater: 'water', fPest: 'pest', fPestNote: 'pestNote', fReason: 'reason' };
-  /** 退回的結案：上次選的對照結果、種植失敗和失敗紀錄也帶回來，不用整份重填（第30任，抓BUG第31輪） */
-  async function putRejectedOutcome(x) {
+  /** 退回的結案：上次選的對照結果、種植失敗和失敗紀錄也帶回來，不用整份重填（第30任，抓BUG第31輪）。movedOn：等的時候人已經改選別人了嗎 */
+  async function putRejectedOutcome(x, movedOn) {
     if (!x.trial && !x.plantFail) return;
     await recheckCloseTrial(state.closeTrialFor !== String($('farmer').value)); // 等查完這位現在進行中的對照，結果欄才會出現
+    if (movedOn()) return;
     const sameTrial = !!x.trial && !!state.closeTrial && sameCloseTrial({ t: { id: x.trial.id } }, state.closeTrial);
     if (sameTrial) $n('cTrialOutcome').value = x.trial.outcome;
     if (x.plantFail && !(sameTrial && x.trial.outcome === '失敗')) $n('cPlantFail').checked = true; // 對照失敗時，種植失敗會自己跟著勾
@@ -6737,16 +6852,99 @@
       if (value !== '' && value != null && !cell.value) cell.value = String(value);
     });
   }
+  /* ───── 結案更正（第四批第三段 F1）─────
+     主管退回的結案，從紅框改好重送。只改結案的內容＝更正：沿用原本那筆的照片、不多算一次拜訪（後台 receiveFix_ 改寫原本那一筆）。
+     例：小林的結案因為「價格不合理」被退回，點紅框改價格就能送，原本 3 張照片還在。
+     有加拍照片（或打字、錄音、填價格）＝又去了一趟，照平常算一次拜訪；把加的拿掉，又變回更正。業務不用自己勾。
+     of 原本那筆的編號、photos 原本的照片 */
+  let fixing = null;
+  /** 手機存的這一筆是不是更正。編號放在結案裡面：換新版那幾天背景上傳還是舊程式，放在外面它不會送 */
+  const isFix = visit => !!(visit && visit.closing && visit.closing.fixOf);
+  const wentAgain = () => !!(state.photos.length || state.busyPhotos || state.audio || state.rec || state.recBusy || state.recStarting || $('note').value.trim() || collectPrices().length);
+  /** 退回的那筆結案，這次會不會一起送：畫面上已經是別人、或店家的「已簽約」沒有勾（主管確認過會鎖住），就不會 */
+  const fixOpen = () => !!fixing && $('farmer').value === fixing.cid && (!isDealerCat() || dealerSignOn());
+  /** 這次存檔是不是更正 */
+  const fixNow = () => (fixOpen() && !wentAgain() ? fixing : null);
+  const fixClosing = closing => (closing && fixNow() ? Object.assign({}, closing, { fixOf: fixing.of }) : closing);
+  const FIX_TEXT = '這是更正，不會多算一次拜訪。\nဤသည်မှာ ပြင်ဆင်ချက်သာ ဖြစ်၍ စနစ်က သွားရောက်မှု တစ်ကြိမ် ထပ်တိုးတွက်မည် မဟုတ်ပါ။';
+  const fixKeepText = count => `上次的 ${count} 張照片會沿用，不用重拍。\nယခင်အကြိမ်က ဓာတ်ပုံ ${count} ပုံကို စနစ်က ဆက်သုံးမည်၊ ပြန်ရိုက်ရန် မလိုပါ။`;
+  const FIX_GO_TEXT = '真的又去了一趟，就拍一張照片，會另外算一次拜訪。\nတကယ် နောက်တစ်ခေါက် ထပ်သွားခဲ့လျှင် ဓာတ်ပုံ တစ်ပုံ ရိုက်ပါ၊ စနစ်က သွားရောက်မှု တစ်ကြိမ် ထပ်တိုးတွက်မည်။';
+  const FIX_AGAIN_TEXT = '有加拍照片（或打字、錄音、填價格），這次會另外算一次拜訪。\nဓာတ်ပုံ ထပ်ရိုက်ထား၍ (သို့မဟုတ် စာရိုက်၊ အသံသွင်း၊ ဈေးနှုန်း ဖြည့်ထား၍) ယခုအကြိမ်တွင် စနစ်က သွားရောက်မှု တစ်ကြိမ် ထပ်တိုးတွက်မည်။';
+  const FIX_UNDO_TEXT = '只是改內容的話，把加的拿掉再送。\nအကြောင်းအရာ ပြင်ရုံသာဆိုလျှင် ထပ်ထည့်ထားသည်များကို ဖယ်ပြီးမှ ပို့ပါ။';
+  const FIX_UNDO_REC_TEXT = '只是改內容的話，請回首頁再點一次紅框（錄音拿不掉）。\nအကြောင်းအရာ ပြင်ရုံသာဆိုလျှင် ပင်မစာမျက်နှာသို့ ပြန်ပြီး အနီရောင် အကွက်ကို နောက်တစ်ကြိမ် နှိပ်ပါ (အသံဖိုင်ကို ဖယ်၍ မရပါ)။';
+  /** 送出前的確認視窗接這一句，跟表單上寫的同一句 */
+  const fixConfirmText = () => (!fixOpen() ? '' : '\n\n' + (fixNow() ? FIX_TEXT : FIX_AGAIN_TEXT));
+  function fixLines() {
+    if (!fixNow()) return [FIX_AGAIN_TEXT, state.audio || state.rec || state.recBusy ? FIX_UNDO_REC_TEXT : FIX_UNDO_TEXT];
+    const count = fixing.photos.length;
+    return [FIX_TEXT].concat(count ? fixKeepText(count) : [], FIX_GO_TEXT);
+  }
+  /**
+   * 退回那筆以後，手機裡又開始了一件新的對照、推廣（還沒傳上去的也算）：這次結的是新的那件，照平常重新打卡，不是更正上次那件。
+   * 後台退回單也照同一條規則（newTrialSince_），但手機剛開始、還沒傳上去的，後台還不知道
+   */
+  async function newTrialSince(rejected) {
+    const running = await Promise.all(['試作', '推廣'].map(cat => activeTrialFor(rejected.cid, cat)));
+    return !!rejected.date && running.some(trial => !!trial && String(trial.start || '') > String(rejected.date));
+  }
+  /** 後台退回單有帶 fix 才開始。沒帶（舊後台、主管說要再去一趟）、或手機還拿著舊的首頁檔（沒有那一塊）：照以前重新拍照 */
+  function startFix(rejected) {
+    if (!rejected.fix || !rejected.id || !$n('fixBox').id) return;
+    fixing = { of: String(rejected.id), cid: String(rejected.cid), photos: rejected.fix.photos || [], nos: rejected.fix.nos || null };
+    paintFix();
+  }
+  function endFix() {
+    if (!fixing) return;
+    fixing = null;
+    paintFix();
+  }
+  /** 更正那一塊：說明、原本的照片（按了才下載）。更正時打字、錄音先收起來，要說明寫在結案的「原因」「進度」 */
+  function paintFix() {
+    const open = fixOpen();
+    $n('fixBox').hidden = !open;
+    $n('meetBody').classList.toggle('fixonly', !!fixNow());
+    if (!open) { $n('fixPhotos').innerHTML = ''; return; }
+    $n('fixText').textContent = fixLines().join('\n');
+    if ($n('fixPhotos').dataset.of === fixing.of && $n('fixPhotos').innerHTML) return; // 已經畫好、可能下載了照片：不要重畫
+    $n('fixPhotos').dataset.of = fixing.of;
+    $n('fixPhotos').innerHTML = fixing.photos.map((id, i) => {
+      const no = pno({ photoNos: fixing.nos }, i);
+      return `<button type="button" class="btn2 small" data-hph="${esc(id)}">📷 照片 ${no}／ဓာတ်ပုံ ${no}</button>`;
+    }).join('');
+    const cid = fixing.cid;
+    $n('fixPhotos').querySelectorAll('[data-hph]').forEach(button => button.addEventListener('click', () => swapButtonForFile(button, cid, 'photo')));
+  }
+  /** 帶回上次選的地區。主管後來改過「選單」、名單裡沒有這個地區了也照樣放回去：變成空白的話，更正送出去會把原本的蓋掉 */
+  function putBackRegion(area) {
+    const select = $n('cRegion');
+    if (!area || select.value) return;
+    select.value = area;
+    if (select.value === area) return;
+    select.insertAdjacentHTML('beforeend', `<option value="${esc(area)}">${esc(areaBi(area))}</option>`);
+    select.value = area;
+  }
   async function openRejectedClose(x) {
     if (!x) return;
+    const tap = tapToOpen();
     const all = await allKnownCustomers();
     const c = all.find(f => String(f.id) === String(x.cid)) || {};
-    if (x.result || c.type === '盤商' || c.type === '種子商') { // 盤商、種子商：簽約結案
-      await signCloseOpen(c.type === '種子商' ? '種子商' : '盤商');
-    } else { state.closeGroup = ['一般農民', '試作農民', '推廣農民'].indexOf(x.group) >= 0 ? x.group : '一般農民'; state.closeNext = true; await openVisit('結案'); }
-    if (state.view !== 'visit') return;
+    const isShop = x.result || c.type === '盤商' || c.type === '種子商'; // 盤商、種子商：簽約結案
+    const kindNow = !isShop && c.id ? CAT_KIND[await farmerCatOf(c)] : FARMER_GROUPS.indexOf(x.group) >= 0 ? x.group : '一般農民';
+    if (!tap.latest()) return;
+    if (isShop) await signCloseOpen(c.type === '種子商' ? '種子商' : '盤商', tap);
+    else {
+      state.closeGroup = kindNow;
+      state.closeNext = true;
+      await tap.open('結案');
+    }
+    if (state.view !== 'visit' || !tap.latest()) return; // 後點的那張不可以填進這一張的價格：還不用拍照就送得出去
     const sel = $('farmer'); if (![...sel.options].some(o => o.value === String(x.cid))) { toast('找不到這位客戶（可能已結束），請聯絡主管／ဤဖောက်သည် ရှာမတွေ့ပါ（စာရင်းပိတ်ပြီး ဖြစ်နိုင်）၊ မန်နေဂျာကို ဆက်သွယ်ပါ'); return; }
     sel.value = String(x.cid); await onFarmerChange();
+    const gen = state.formGen;
+    const movedOn = () => gen !== state.formGen || !state.closeOnly || sel.value !== String(x.cid); // 等的時候改選了別人、換了別張表單
+    const startedAgain = await newTrialSince(x);
+    if (!tap.latest() || movedOn()) return;
+    if (!startedAgain) startFix(x);
     const put = (id, v) => { const el = $n(id); if (el && v !== '' && v != null && !el.value) el.value = String(v); };
     if (x.result) put('dcNote', x.closeReason); else {
       put('cPrice', x.price);
@@ -6755,10 +6953,11 @@
       put('cPhone', x.phone);
       put('cReason', x.closeReason);
       put('cProgress', x.progress);
-      put('cRegion', x.region);
+      putBackRegion(x.region);
       putMeasure(x.measure);
-      await putRejectedOutcome(x);
+      await putRejectedOutcome(x, movedOn);
     }
+    if (movedOn()) return;
     refreshSave(); toast('已帶入上次填的內容，照主管說的改好再送：ယခင် ဖြည့်ထားသည်ကို ထည့်ပြီးပါပြီ၊ မန်နေဂျာ ပြောသည့်အတိုင်း ပြင်ပြီး ထပ်ပို့ပါ：' + (x.reason || '') + (rejectMy(x.reason) ? '／' + rejectMy(x.reason) : ''));
   }
   /** 首頁：登入登出、建議、拜訪類別卡片與下拉選單、首頁分頁、上傳狀態 */
@@ -7004,7 +7203,7 @@
   }
   /* ───── 農民種下一季（董事長 2026-12-16「先改第二批」，第30任） ─────
      一律先結案，再按「開始下一季」，沿用原本的編號。入口兩個，走同一條路：
-     ①「種植資料」選自己已結案的農民，下面那顆按鈕；②新增農民表單的「從已結案的舊客戶帶入」。
+     ①「種植資料」選自己已結案的農民，下面那顆按鈕；②新增農民表單的「從舊客戶帶入」裡，選已結案的那一位。
      表單就是新增農民那一張，state.season 記著是哪一位；存檔時這筆拜訪帶 nextSeason，後台看到才把上一季收起來。 */
   /** 人沒換，這些照舊帶好；作物、代碼、種植日期、目前面積、其他每一季不一樣，要重填 */
   const SEASON_KEEP = ['name', 'phone', 'area', 'town', 'village', 'areaMax'];
@@ -7040,14 +7239,25 @@
     hideFarmerPicker(true);
     beginSeason(f);
   }
+  /** 他這個人不會變的那幾格先帶好（名字、電話、地區、鎮、村、可種植面積）；選單裡沒有的舊地區也放回去 */
+  function fillKept(cust) {
+    SEASON_KEEP.forEach(k => { $n(PROFILE_INPUTS[k]).value = cust[k] == null ? '' : String(cust[k]); });
+    if (!cust.area || $n('pArea').value === String(cust.area)) return;
+    $n('pArea').insertAdjacentHTML('beforeend', `<option value="${esc(cust.area)}">${esc(areaBi(cust.area))}</option>`);
+    $n('pArea').value = cust.area;
+  }
+  /** 一般農民要多做對照或推廣：另外建一位新的。作物、種子公司、代碼、種植日期、目前面積自己填（一般農民用的不是農友的種子，不能照抄） */
+  function copyFarmer(cust) {
+    cancelSeason();
+    fillKept(cust);
+    copiedFrom = cust.id;
+    refreshSave();
+  }
+  let copiedFrom = ''; // 名字、電話是從哪一位一般農民抄來的；改選「可不選」時有抄過才清，手打的不動
   function beginSeason(c) {
     endSeason();
     if (state.histAns && state.histAns.cid === c.id) state.histAns = null; // 上一季問到的「等主管確認中」跟這一季無關
-    SEASON_KEEP.forEach(k => { $n(PROFILE_INPUTS[k]).value = c[k] == null ? '' : String(c[k]); });
-    if (c.area && $n('pArea').value !== String(c.area)) { // 選單裡沒有的舊地區也放回去
-      $n('pArea').insertAdjacentHTML('beforeend', `<option value="${esc(c.area)}">${esc(areaBi(c.area))}</option>`);
-      $n('pArea').value = c.area;
-    }
+    fillKept(c);
     const filledIn = {};
     SEASON_KEEP.forEach(k => { filledIn[PROFILE_INPUTS[k]] = $n(PROFILE_INPUTS[k]).value; });
     state.season = { cid: c.id, name: String(c.name || ''), no: (Number(c.season) || 1) + 1, oldPlantDate: String(c.plantDate || '').slice(0, 10), filled: filledIn };
@@ -7056,6 +7266,7 @@
     refreshSave();
   }
   function endSeason() {
+    copiedFrom = '';
     if (!state.season) return;
     delete state.season;
     lockName(false);
@@ -7067,7 +7278,7 @@
   }
   /** 快速帶入改選「可不選」：剛才帶進來的清掉，回到新增一位農民 */
   function cancelSeason() {
-    if (!state.season) return;
+    if (!state.season && !copiedFrom) return;
     SEASON_KEEP.forEach(k => { $n(PROFILE_INPUTS[k]).value = ''; });
     endSeason();
     $('profileTitle').textContent = '新農民資料／လယ်သမား အသစ်';
@@ -7083,9 +7294,10 @@
     return [
       String($n('pCrop').value || '').trim() ? '' : SEASON_NEED_CROP,
       dateAsk,
-      String($n('pVarCode').value || '').trim() ? '' : '請填這一季的代碼才能存／ဤစိုက်ရာသီ၏ ကုဒ်ကို ဖြည့်မှ သိမ်းနိုင်မည်'
+      String($n('pVarCode').value || '').trim() ? '' : CODE_NEEDED
     ].filter(Boolean);
   }
+  const CODE_NEEDED = '請填這一季的代碼才能存／ဤစိုက်ရာသီ၏ ကုဒ်ကို ဖြည့်မှ သိမ်းနိုင်မည်';
   /** 帶進來以後業務沒動過的欄：不送後台，不然手機裡的舊電話、舊村會蓋掉主管剛改好的 */
   const untouchedKeys = filledIn => SEASON_KEEP.filter(k => filledIn[PROFILE_INPUTS[k]] === $n(PROFILE_INPUTS[k]).value);
   function withoutKept(profile, season, changed) {
@@ -7133,7 +7345,7 @@
     $('farmer').addEventListener('change', onFarmerPicked); // 第28任：選「＋ 新增農民」先跳警告
     bindFarmerPick(); // 第24任 第六批④
     Object.values(PROFILE_INPUTS).forEach(id => $n(id).addEventListener('input', refreshSave)); // 0.4.71 $n：舊頁面沒有新欄位時初始化不中斷
-    $n('quickFill').addEventListener('change', applyQuickFill); // 0.4.82 新增時從已結案的舊客戶帶入基本資料
+    $n('quickFill').addEventListener('change', applyQuickFill); // 0.4.82 新增時從舊客戶帶入基本資料
     $('pArea').addEventListener('change', refreshSave);
     $('pCrop').addEventListener('change', () => { fillVarieties(''); refreshStage(); }); // 換作物就重選品種
     $('pVarCo').addEventListener('change', () => { fillVarieties(''); refreshSave(); }); // 0.4.31 換種子公司就重選品種
@@ -7167,7 +7379,9 @@
       state.closeNext = true;
       if (cat !== '結案') state.lockNext = true; // 盤商、種子商結案：另一種也鎖
       // 0.4.64（2號 0.4.63 清單中#1）：結案已經是獨立分頁，不再自動帶「我的進度」看過的農民，免得結錯人；進結案畫面再自己選
-      await openVisit(cat);
+      const tap = tapToOpen();
+      await tap.open(cat);
+      if (!tap.latest()) return; // 又點了別的：下面「沒有可結案的」會把後點的那張關掉
       // 第24任 第六批⑫（tomtom 實測：沒有可結案的農民仍打開空表單；盤商、種子商卻是提示）：統一——沒有可結案的就回結案分頁、跳同樣的提示
       if (cat === '結案' && state.closeGroup && ![...$('farmer').options].some(o => o.value && o.value !== '__new' && !o.disabled)) {
         const g = state.closeGroup; // 回首頁會清掉 closeGroup，先記下
