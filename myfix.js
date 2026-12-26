@@ -8,7 +8,9 @@
      ② 改好的字可能包含原本的字（例：原本「甲乙」改成「甲乙丙」），換過一次的節點記下「寫進去的值」，
         同一個值不再換第二次，不然會越換越長；也只有真的變了才寫回，避免叫醒觀察器無限循環（第27任踩過）
    掛 [data-nomyfix] 的區塊不換（主管頁「緬文對照」要顯示原本的字）。
-   提供 window.FarmMyFix：set(修正表, 要不要記在本機)、fixStr(字串)、get()、scan(程式原文) */
+   換好以後順便把「失敗」包成不准拆成兩行（第30任，見 keepNode）。
+   提供 window.FarmMyFix：set(修正表, 要不要記在本機)、fixStr(字串)、get()、scan(程式原文)、
+     tidy(哪一塊)＝馬上做完這一塊（平常畫完會自己做，畫完當下就要量位置的才要叫） */
 (function () {
   'use strict';
   const STORE = 'farm-myfix';
@@ -101,9 +103,58 @@
     // 主管頁一直重畫：已經不在畫面上的節點不用再記（不然越記越多）
     if (touched.size > 2000) touched.forEach(n => { if (!n.isConnected) touched.delete(n); });
   }
+  /* 緬文「失敗」不准從中間拆成兩行（第30任）：窄的格子會把它斷開，下一行單獨看剛好是「成功」。
+     程式寫到這個詞的地方很多，一格一格包一直漏 → 在這裡統一做：每次畫完、上面換好字以後，把這個詞包起來，手機和主管頁都一樣。
+       整段外面再包一層、掛 data-nomyfix：拆成幾塊以後，其中一塊可能剛好是別句的原字，不可以又被換掉
+       標籤自己取名字、不用 span：樣式裡有「這一格裡的 span 自己一行」的規則，會把一句話切開 */
+  const KEEP_BOX = 'farm-text', KEEP_WORD = 'farm-word', KEEP_MAX = 24; // 主管改的字太長就不包，不然會把格子撐開
+  const keptFrom = new WeakMap(); // 外面那一層 → 還沒換字以前的整段（修正表改了，要放回去重換）
+  /** 要包的詞：程式裡寫的，和總經理在「緬文對照」改過的 */
+  function wholeWords() {
+    const word = window.FarmWords ? window.FarmWords.failMy : '';
+    return [word, map[word]].filter(one => one && one.length <= KEEP_MAX).sort((a, b) => b.length - a.length);
+  }
+  const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** 這一段字：外面包一層，裡面的「失敗」不准換行，其他照樣可以換行 */
+  function keepText(node, cut) {
+    const box = document.createElement(KEEP_BOX), rec = written.get(node);
+    keptFrom.set(box, rec && rec.val === node.nodeValue ? rec.orig : node.nodeValue);
+    box.setAttribute('data-nomyfix', '');
+    node.nodeValue.split(cut).filter(Boolean).forEach(part => {
+      if (!cut.test(part)) { box.append(part); return; }
+      const word = document.createElement(KEEP_WORD);
+      word.style.whiteSpace = 'nowrap';
+      word.textContent = part;
+      box.append(word);
+    });
+    touched.delete(node);
+    node.replaceWith(box);
+  }
+  function keepNode(root) {
+    if (!root || typeof document === 'undefined' || !document.createTreeWalker) return;
+    const words = wholeWords(), texts = root.nodeType === 3 ? [root] : [];
+    if (!words.length) return;
+    const cut = new RegExp('(' + words.map(literal).join('|') + ')');
+    if (root.nodeType === 1) {
+      const walker = document.createTreeWalker(root, 4);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node);
+    }
+    const canKeep = box => box instanceof HTMLElement && !/^(TEXTAREA|SCRIPT|STYLE|OPTION)$/.test(box.tagName) && !box.closest(KEEP_BOX);
+    texts.filter(node => cut.test(node.nodeValue) && canKeep(node.parentNode)).forEach(node => keepText(node, cut));
+  }
+  /** 修正表改了：包起來的先整段放回原本的字，才換得到新的 */
+  function unkeepAll() {
+    if (typeof document === 'undefined' || !document.createTreeWalker) return;
+    document.querySelectorAll(KEEP_BOX).forEach(box => box.replaceWith(keptFrom.get(box) || box.textContent));
+  }
+  /** 剛畫好的這一塊：先換主管改過的字，再把「失敗」包起來 */
+  function tidy(root) {
+    fixNode(root);
+    keepNode(root);
+  }
   function fixPage() {
     if (typeof document === 'undefined' || !document.body) return;
-    fixNode(document.body);
+    tidy(document.body);
     if (document.title) document.title = fixStr(document.title);
   }
   /** 畫面上換過、而且之後沒被程式改掉的字，換回原本的（還原、改成別的字時用） */
@@ -118,8 +169,10 @@
     touched.clear();
   }
   function set(raw, keep) {
+    const before = JSON.stringify(map);
     undoAll();
     map = cleanMap(raw);
+    if (JSON.stringify(map) !== before) unkeepAll(); // 每次重讀都會叫這裡，沒改就不動畫面
     pairs = Object.keys(map).sort((a, b) => b.length - a.length).map(k => [k, map[k]]);
     if (keep) { try { localStorage.setItem(STORE, JSON.stringify(map)); } catch (e) { /* 本機存不了就只用這一次 */ } }
     fixPage();
@@ -155,7 +208,8 @@
       fixPage();
       if (typeof MutationObserver !== 'function' || !document.body) return;
       new MutationObserver(list => list.forEach(m => {
-        if (m.type === 'childList') m.addedNodes.forEach(fixNode);
+        if (m.type === 'childList') m.addedNodes.forEach(tidy);
+        else if (m.type === 'characterData') tidy(m.target);
         else fixNode(m.target);
       })).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     };
@@ -167,6 +221,6 @@
       window[name] = function (msg, ...rest) { return native.call(window, fixStr(msg), ...rest); };
     });
   }
-  window.FarmMyFix = { set, fixStr, get: () => Object.assign({}, map), scan, hasMyanmar };
+  window.FarmMyFix = { set, fixStr, get: () => Object.assign({}, map), scan, hasMyanmar, tidy };
   start();
 })();

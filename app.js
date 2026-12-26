@@ -12,7 +12,7 @@
   const {
     wordMy = noMy, wordBi = asIs, wordHtml = asHtml, biHtml = asHtml, typedHtml = asHtml, hasMy = noMy,
     taskMy = noMy, closingMy = noMy, plantFailMy = noMy, noMeetMy = noMy, pricesMy = noMy, rejectMy = noMy,
-    queueLabelMy = noMy, goalMy = noMy, harvestOverMy = noMy, packsBi = asIs
+    queueLabelMy = noMy, goalMy = noMy, goalZh = goal => goal.label, harvestOverMy = noMy, packsBi = asIs
   } = typeof FarmWords === 'undefined' ? {} : FarmWords;
   // R17：暫存客戶、試作記號記是哪個帳號建的（acct）；同一支手機換人登入時，選單、進度只顯示自己的。R19（GPT 04、05）：舊資料沒有 acct → 看「建立它的那筆拜訪」記在誰名下（客戶＝最早用它的拜訪、開始記號＝開始那筆、結束記號＝by 或最新一筆結束／結案），不再拿第一筆碰到的；那筆拜訪沒記帳號（很舊的版本）＝換人登入時照樣由現在登入的人上傳 → 顯示；手機找不到建立它的拜訪（上傳超過 7 天、拜訪已刪）＝一定早就上傳、後台那位照常看得到 → 不顯示
   function randTag() {
@@ -486,15 +486,16 @@
   function renderCaseStats(cs) {
     const K = [['msGen', '一般農民'], ['msTrial', '試作農民'], ['msPromo', '推廣農民'], ['msSeeds', '種子商'], ['msDealers', '盤商']];
     const pct = (n, d) => (d ? Math.round(n / d * 100) + '%' : '—');
-    const tot = { cases: 0, ok: 0, fail: 0 };
+    const tot = { cases: 0, ok: 0, fail: 0, ended: 0 };
+    const endedText = n => (n ? `・結束 ${wordMy('結束')} ${n}` : ''); // 結案時沒填成功或失敗的：不寫出來會以為還在做（第30任）
     const put = (id, s) => {
       const b = document.getElementById(id), sm = document.getElementById(id + 'Cs');
       if (b) b.textContent = s ? String(s.cases) : '—';
-      if (sm) sm.innerHTML = s ? `立案 စတင် ${s.cases}・<span class="bad">失敗 မအောင်မြင် ${s.fail}</span><br>成功 ${pct(s.ok, s.cases)}・失敗 ${pct(s.fail, s.cases)}<span class="my">အောင်မြင် ${pct(s.ok, s.cases)}၊ မအောင်မြင် ${pct(s.fail, s.cases)}</span>` : '';
+      if (sm) sm.innerHTML = s ? `立案 စတင် ${s.cases}・<span class="bad">失敗 မအောင်မြင် ${s.fail}</span>${endedText(s.ended)}<br>成功 ${pct(s.ok, s.cases)}・失敗 ${pct(s.fail, s.cases)}<span class="my">အောင်မြင် ${pct(s.ok, s.cases)}၊ မအောင်မြင် ${pct(s.fail, s.cases)}</span>` : '';
     };
     K.forEach(([id, k]) => {
-      const s = cs && cs[k] ? { cases: Number(cs[k].cases) || 0, ok: Number(cs[k].ok) || 0, fail: Number(cs[k].fail) || 0 } : null;
-      if (s) { tot.cases += s.cases; tot.ok += s.ok; tot.fail += s.fail; }
+      const s = cs && cs[k] ? { cases: Number(cs[k].cases) || 0, ok: Number(cs[k].ok) || 0, fail: Number(cs[k].fail) || 0, ended: Number(cs[k].ended) || 0 } : null;
+      if (s) Object.keys(tot).forEach(key => { tot[key] += s[key]; });
       put(id, s);
     });
     put('msTotal', cs ? tot : null);
@@ -1013,14 +1014,17 @@
     if ($n('plSeason').hidden === canStartSeason(f)) showSeasonStart(f);
   }
   /**
-   * 種植天數：從種植日期算到最後一次拜訪（已結案的農民，最後一次拜訪通常就是結案那次）。
-   * 例：11/01 種、11/23 結案 →「22 天（種植日到最後一次拜訪 2026-11-23）」。缺日期、日期不對、最後拜訪比種植早就回空白（卡片寫「未填」）
+   * 種植天數：從種植日期算到採收日（結案時填的採收量測，後台確認結案後才給）；沒填的算到最後一次拜訪，通常就是結案那次。
+   * 例：8/28 種、12/1 採收、12/9 才去結案 → 95 天，跟採收量測寫的一樣；原本算到 12/9 變成 103 天（第30任）。
+   * 缺日期、日期不對、比種植早就回空白（卡片寫「未填」）
    */
   function plantDaysText(f) {
-    const from = String(f.plantDate || '').slice(0, 10), to = String(f.lastVisit || '').slice(0, 10);
-    if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) return '';
+    const dayOf = value => String(value || '').slice(0, 10);
+    const from = dayOf(f.plantDate), harvested = !!f.harvestDate && dayOf(f.harvestDate) >= from, to = dayOf(harvested ? f.harvestDate : f.lastVisit);
+    if (!ymdOk(from) || !ymdOk(to)) return '';
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
     if (!isFinite(days) || days < 0) return '';
+    if (harvested) return `${days} 天（種植日到採收日 ${to}）／${days} ရက်（စိုက်ပျိုးသည့်နေ့မှ ရိတ်သိမ်းရက် ${to} အထိ）`;
     return `${days} 天（種植日到最後一次拜訪 ${to}）／${days} ရက်（စိုက်ပျိုးသည့်နေ့မှ နောက်ဆုံးသွားရောက်မှု ${to} အထိ）`;
   }
   /** 0.4.61 董事長「選擇農民後下面的資料應該是自動載入，不是要填寫的」：唯讀卡片（沒填的寫「未填」） */
@@ -2294,14 +2298,15 @@
     const oldWeek = !!(today && h && h.today && weekOf(h.today) && weekOf(today) && weekOf(h.today) !== weekOf(today)); // 舊後台沒有 h.today：照舊
     const staleWeekly = p => oldWeek && p.period === '本週';
     // 有緬文的目標名稱，緬文自己佔一行，就不用再換行；主管在試算表自己寫的說明沒有緬文
-    const goalHtml = p => esc(p.label) + (goalMy(p) ? `<span class="my">${esc(goalMy(p))}</span>` : '<br>');
+    const goalHtml = goal => esc(goalZh(goal)) + (goalMy(goal) ? `<span class="my">${esc(goalMy(goal))}</span>` : '<br>');
     const partsTxt = p => (p.parts ? '<br><small class="planparts">' + ['試作農民', '推廣農民', '一般農民'].map(k => `${esc(k.replace('農民', ''))} ${esc(String(p.parts[k] || 0))}`).join('・')
       + '<span class="my">' + [['試作農民', 'နှိုင်းယှဉ် လယ်သမား'], ['推廣農民', 'စံပြ လယ်သမား'], ['一般農民', 'ပုံမှန် လယ်သမား']].map(([k, my]) => `${my}`
       + ` ${esc(String(p.parts[k] || 0))}`).join('・') + '</span></small>' : '');
-    return plan.map(p => staleWeekly(p) ? `<li class="plan"><span>${goalHtml(p)}<small>${esc(p.period)}　連上網路後更新／${wordMy(p.period)}　အင်တာနက်ချိတ်ပြီးမှ ပြမည်</small></span><span class="pill wait">—</span></li>` : `<li class="plan"><span>${goalHtml(p)}`
-      + `<small>${esc(wordBi(p.period))}　${p.done}／${p.target}</small>${partsTxt(p)}
-      <span class="bar"><i style="width:${Math.max(0, Math.min(100, p.pct))}%"></i></span></span>${p.done >= p.target ? '<span class="pill ok">達成 ပြည့်မီ</span>' : `<span class="pill wait">${esc(String(p.done))}`
-        + `／${esc(String(p.target))}</span>`}</li>`).join('') /* 0.4.82 董事長：不顯示 %，只留 done／target；進度條保留 */
+    const wrongCatHtml = goal => `<li class="plan"><span>${goalHtml(goal)}<small>類別選錯了，算不出來，請跟主管說<span class="my">ဤပစ်မှတ်အတွက် သတ်မှတ်ထားသော အမျိုးအစား မှားနေ၍ တွက်မရပါ၊ မန်နေဂျာကို ပြောပါ</span></small></span><span class="pill wait">—</span></li>`;
+    return plan.map(goal => goal.wrongCat ? wrongCatHtml(goal) : staleWeekly(goal) ? `<li class="plan"><span>${goalHtml(goal)}<small>${esc(goal.period)}　連上網路後更新／${wordMy(goal.period)}　အင်တာနက်ချိတ်ပြီးမှ ပြမည်</small></span><span class="pill wait">—</span></li>` : `<li class="plan"><span>${goalHtml(goal)}`
+      + `<small>${esc(wordBi(goal.period))}　${goal.done}／${goal.target}</small>${partsTxt(goal)}
+      <span class="bar"><i style="width:${Math.max(0, Math.min(100, goal.pct))}%"></i></span></span>${goal.done >= goal.target ? '<span class="pill ok">達成 ပြည့်မီ</span>' : `<span class="pill wait">${esc(String(goal.done))}`
+        + `／${esc(String(goal.target))}</span>`}</li>`).join('') /* 0.4.82 董事長：不顯示 %，只留 done／target；進度條保留 */
       || `<li class="empty">${homeOld ? '這個月的目標要連上網路後才會更新／ဤလ ပစ်မှတ်သည် အင်တာနက် ချိတ်ပြီးမှ အပ်ဒိတ်ဖြစ်မည်' : h && h.plan ? '這個月沒有訂目標／ဤလ ပစ်မှတ် မရှိ' : '連上網路後會顯示／အင်တာနက်ချိတ်ပြီးမှ ပြမည်'}</li>`; // 舊版留下的首頁資料沒有計劃欄，不能說成沒有目標（第五輪自抓）
   }
   /** ① 執行任務清單右欄「我的進度」：本月拜訪次數＋新增客戶 */
@@ -3039,9 +3044,11 @@
   const CLOSE_IDS = ['cRegion', 'cPrice', 'cYield', 'cBuyer', 'cPhone', 'cReason', 'cProgress', 'dcOutcome', 'dcNote', 'cTrialOutcome', 'cPlantFail', 'dcSigned', 'mCount', 'mWeight', 'mHusk', 'mLength', 'mRows']; // 0.4.74 加試作結果；0.4.75 加種植失敗、已簽約勾選（filled、清除都認得勾選框）
   /** 新客戶資料有沒有業務自己打的字（「開始下一季」程式先帶好的不算） */
   const newProfileTyped = () => Object.values(PROFILE_INPUTS).some(id => filled(id) && !(state.season && state.season.filled[id] === $n(id).value));
+  /** 結案那一塊填過沒。採收量測自動帶的三格（品種、播種日、採收日）改過才算，跟「會不會送出去」同一支 */
+  const closeTouched = () => CLOSE_IDS.some(filled) || measureFilled();
   const formDirty = () => !!(visitDirty() || filled('nmNote')
     || ($('farmer').value === '__new' && newProfileTyped())
-    || CLOSE_IDS.some(filled)
+    || closeTouched()
     || collectPrices().length || trialTouched()); // 第28任：試作表單改看「有沒有被動過」（程式自動打開、沒動不算）
   function clearVisitInput() {
     // 1號清單高#1（第8任 2026-11-12）：換客戶也要換世代、照片計數歸零（跟 resetForm 一樣），
@@ -3071,7 +3078,7 @@
     const pricesTyped = () => hasPrices && [...$('priceRows').querySelectorAll('.pc, .pv, .pp')].some(i => i.value.trim());
     // 2號 0.4.69 清單中1、中2（第8任）：結案欄位、盤商結案說明、還在填的新客戶資料也算「填過」（跟返回鍵的 formDirty 同一套），
     // 原本換客戶不問 → 結案價格、收購客戶帶到下一位；新客戶資料填一半改選舊客戶被整份清空
-    const closeTyped = CLOSE_IDS.some(filled), newTyped = prev === '__new' && newProfileTyped();
+    const closeTyped = closeTouched(), newTyped = prev === '__new' && newProfileTyped();
     if (prev && val !== prev && (visitDirty() || pricesTyped() || filled('nmNote') || trialTouched() || closeTyped || newTyped)) {
       const extra = (closeTyped ? '、結案資料' : '') + (newTyped ? '、新客戶資料' : '');
       const extraMy = (closeTyped ? '၊ စာရင်းပိတ်မှု အချက်အလက်' : '') + (newTyped ? '၊ ဖောက်သည်အသစ် အချက်အလက်' : '');
@@ -3080,6 +3087,8 @@
       if (!confirm(leaveAsk(ask))) { $('farmer').value = prev; if (prev !== '__new') state.farmerPicked = prev; return; } // 抓BUG第28輪 手機B3
       clearVisitInput();
       CLOSE_IDS.forEach(id => { const e = $n(id); if (e.type === 'checkbox') { e.checked = false; e.disabled = false; } else e.value = ''; }); // 中1：確定換人，上一位的結案欄位一起清（0.4.75 勾選框取消勾）
+      MEASURE_GIVEN.forEach(id => { $n(id).value = ''; }); // 換成下一位會再帶他的；換成沒選人就是空的，不然按返回又問一次
+      calcMeasureDays();
     } else if (prev && val !== prev && state.trialMode) {
       // 第28任：程式自動打開、業務沒動過的試作表單不再問（上面不會進去），但照樣要清掉，不然會帶到下一位客戶（其他東西都沒填，清掉不會丟資料）
       clearVisitInput();
@@ -3591,11 +3600,15 @@
     if (!sent) return visits;
     return visits.filter(v => !(v.closing && v.status === 'uploaded' && v.deviceTime <= sent.deviceTime));
   }
+  /** 送出結案前最後一次讀名單時，這位的種植日期（askSowDate 用）。state.allCustomers 是打開表單時讀的，途中主管改過就舊了 */
+  let plantDateNow = { cid: '', date: '' };
   /** ② 用當下的資料判斷這位有沒有結案在等（見上面說明）；回 { wait, fresh, unknown, byCat, trials } */
   async function closeWaitNow(cid) {
     const gen = Number(state.waitGen) || 0; // 0518R8-1：跟 ans 同時記下開始時的版本號；套用前比對（applyCloseWait）
     const ans = state.histAns && state.histAns.cid === cid ? state.histAns : null;
-    const realOf = {}; ((await Store.getMeta('farmers')) || []).forEach(f => { if (f && f.tempId && f.id) realOf[f.tempId] = f.id; }); // 新客戶還沒上傳完的拜訪記的是臨時編號
+    const realOf = {}, known = (await Store.getMeta('farmers')) || [];
+    known.forEach(farmer => { if (farmer && farmer.tempId && farmer.id) realOf[farmer.tempId] = farmer.id; }); // 新客戶還沒上傳完的拜訪記的是臨時編號
+    plantDateNow = { cid, date: String((known.find(farmer => farmer && farmer.id === (realOf[cid] || cid)) || {}).plantDate || '').slice(0, 10) }; // 填到一半才上傳成功的，表單上還是臨時編號
     const mineHere = thisSeasonOnly(cid, (await myVisits()).filter(v => v.farmerId === cid || realOf[v.farmerId] === cid));
     const snap = await trialsSnapshotFor(cid);
     const local = await withoutRejected(cid, mineHere);
@@ -4386,8 +4399,18 @@
   }
   /* ───── 0.4.77 董事長範例（玉米＋手寫紙卡）：結案「採收量測」，全部選填 ───── */
   const MEASURE_IDS = ['mVariety', 'mCount', 'mCountUnit', 'mWeight', 'mHusk', 'mLength', 'mLenUnit', 'mRows', 'mSow', 'mHarvest', 'mDays'];
-  const MEASURE_FILLED = ['mCount', 'mWeight', 'mHusk', 'mLength', 'mRows']; // 業務自己量的；這幾格都空＝沒量，不送 measure
+  const MEASURE_FILLED = ['mCount', 'mWeight', 'mHusk', 'mLength', 'mRows']; // 業務自己量的
+  const MEASURE_GIVEN = ['mVariety', 'mSow', 'mHarvest']; // 選了農民就自動帶的
+  let measureGiven = {}; // 自動帶了什麼（prefillMeasure 記），用來看業務有沒有改過
   const ymdOk = x => /^\d{4}-\d\d-\d\d$/.test(String(x || ''));
+  const measureText = id => String($n(id).value).trim();
+  /**
+   * 有沒有填採收量測。都沒量、只把採收日改成真正採收那天也算：原本這樣不送、也沒有提醒，
+   * 表單上寫 99 天，種植資料卻照結案那天寫 110 天（第30任 2026-12-24）
+   */
+  function measureFilled() {
+    return MEASURE_FILLED.some(id => measureText(id)) || MEASURE_GIVEN.some(id => measureText(id) && measureText(id) !== measureGiven[id]);
+  }
   /** 生長天數＝採收日−播種日（唯讀，自動算） */
   function calcMeasureDays() {
     const a = $n('mSow').value, b = $n('mHarvest').value;
@@ -4405,6 +4428,8 @@
     $n('mHarvest').value = mmDay(0);
     $n('mRowsBox').hidden = !/玉米|corn|maize|ပြောင်း/i.test(String(c.crop || ''));
     calcMeasureDays();
+    measureGiven = {};
+    MEASURE_GIVEN.forEach(id => { measureGiven[id] = measureText(id); });
   }
   /** 主管退回的結案：把上次填的採收量測放回來（舊後台沒帶就不動；第30任，抓BUG第29輪） */
   function putMeasure(measure) {
@@ -4418,6 +4443,7 @@
   }
   /** 量測檢查：數字不能負、採收日不能早於播種日、不能晚於今天 */
   function measureProblem() {
+    if (closeFailOn()) return ''; // 沒收成，量測整塊收起來了：看不到的不擋，也不送（collectMeasure）
     // 0.4.92 低1（第11任第四輪）：數字框打成「1,5」「12,000」時瀏覽器給的值是空的（validity.badInput）→ 原本當沒填、整份量測默默不送 → 先擋、請只填數字
     const badM = [['mCount', '樣本數 နမူနာ အရေအတွက်'], ['mWeight', '總重量 စုစုပေါင်း အလေးချိန်'], ['mLength', '長度 အရှည်'], ['mRows', '穗行數 အစေ့တန်း အရေအတွက်']].filter(([id]) => {
       const el = $n(id);
@@ -4426,15 +4452,32 @@
     if (badM.length) return `${badM.join('、')}請只填數字（用 0～9 和小數點，不要用逗號）／ဂဏန်းသာ ဖြည့်ပါ (ကော်မာ မထည့်ပါနှင့်)`;
     const neg = [['mCount', '樣本數 နမူနာ အရေအတွက်'], ['mWeight', '總重量 စုစုပေါင်း အလေးချိန်'], ['mLength', '長度 အရှည်'], ['mRows', '穗行數 အစေ့တန်း အရေအတွက်']].filter(([id]) => String($n(id).value).trim() !== '' && !(Number($n(id).value) >= 0)).map(([, n]) => n);
     if (neg.length) return `${neg.join('、')}不能是負數／အနုတ် မဖြစ်ရ`;
-    if (!MEASURE_FILLED.some(id => String($n(id).value).trim() !== '')) return ''; // 0.4.80 中1：沒量就不檢查日期（預帶的日期不能擋結案）
+    if (!measureFilled()) return ''; // 0.4.80 中1：沒量就不檢查日期（預帶的日期不能擋結案）
     const a = $n('mSow').value, b = $n('mHarvest').value;
     if (ymdOk(a) && ymdOk(b) && b < a) return '採收日不能早於播種日／ရိတ်သိမ်းရက်သည် မျိုးချရက်ထက် မစောရ';
     if (ymdOk(b) && b > mmDay(0)) return '採收日不能晚於今天／ရိတ်သိမ်းရက်သည် ယနေ့ထက် နောက်မကျရ';
     return '';
   }
-  /** 送出的 measure（鍵名跟 2 號約定）；業務自己量的幾格都空就回 null（不送） */
+  /** 採收量測的播種日跟這位農民的種植日期不一樣：兩個地方會算出不同的天數，送出前先問哪個對。按取消回 false，並打開那一格（第30任） */
+  function askSowDate() {
+    const box = document.getElementById('measureBox'), measure = box ? collectMeasure() : null;
+    const cid = $('farmer').value, farmer = (state.allCustomers || []).find(one => one.id === cid) || {};
+    const latest = plantDateNow.cid === cid ? plantDateNow.date : ''; // 還沒上傳的農民、下一季，手機名單裡沒有
+    const sown = measure ? measure.sowDate : '', planted = latest || String(farmer.plantDate || '').slice(0, 10);
+    if (!ymdOk(sown) || !ymdOk(planted) || sown === planted) return true;
+    const ask = `採收量測的播種日是 ${sown}，這位農民的種植日期是 ${planted}，兩個不一樣。\n\n`
+      + `播種日填錯了，按「取消」回去改。\n`
+      + `播種日才對，按「確定」送出，再請主管把種植日期改過來。\n\n`
+      + `ရိတ်သိမ်းမှု တိုင်းတာချက်တွင် ဖြည့်ထားသော မျိုးစေ့ချသည့်ရက်မှာ ${sown} ဖြစ်ပြီး ဤလယ်သမား၏ စိုက်သည့်ရက်မှာ ${planted} ဖြစ်သည်၊ ရက်စွဲနှစ်ခု မတူပါ။\n\n`
+      + `မျိုးစေ့ချသည့်ရက် မှားဖြည့်ထားလျှင် 「Cancel (ပယ်ဖျက်)」 ကို နှိပ်ပြီး ပြန်သွားပြင်ပါ။\n`
+      + `မျိုးစေ့ချသည့်ရက်က အမှန်ဖြစ်လျှင် 「OK」 ကို နှိပ်၍ ပို့ပါ၊ ပို့ပြီးလျှင် စိုက်သည့်ရက်ကို ပြင်ပေးရန် မန်နေဂျာကို ပြောပါ။`;
+    if (confirm(ask)) return true;
+    box.open = true; $n('mSow').focus();
+    return false;
+  }
+  /** 送出的 measure（鍵名跟 2 號約定）；沒有填、或種植失敗整塊收起來了，回 null（不送） */
   function collectMeasure() {
-    if (!MEASURE_FILLED.some(id => String($n(id).value).trim() !== '')) return null;
+    if (closeFailOn() || !measureFilled()) return null;
     const num = id => { const x = String($n(id).value).trim(); return x === '' ? '' : Number(x); };
     const days = parseInt($n('mDays').value, 10);
     return { variety: $n('mVariety').value.trim(), sampleCount: num('mCount'), sampleUnit: $n('mCountUnit').value, weightKg: num('mWeight'), husk: $n('mHusk').value,
@@ -4449,6 +4492,15 @@
     if (out === '失敗') return true;
     return !!(typeof closePlantFailOn === 'function' && closePlantFailOn()) && out !== '成功';
   }
+  /**
+   * 勾了「種植失敗」、對照（推廣）的結果卻選「成功」：互相矛盾，一律先請他選清楚。
+   * 原本只在價格沒填時才講；價格打 0 的話三格收起來了、只寫「要大於 0」，看不到要改哪裡；價格填對的照送，先填好的採收量測默默不見
+   */
+  const failButSuccess = () => typeof document !== 'undefined' && !!document.getElementById('cPlantFail') && typeof closePlantFailOn === 'function' && closePlantFailOn()
+    && !!document.getElementById('closeTrialBox') && !$n('closeTrialBox').hidden && $n('cTrialOutcome').value === '成功';
+  const FAIL_BUT_SUCCESS = '勾了「種植失敗」，結果卻選「成功」：真的沒收成，請把結果改成「失敗」；有收成，請把「種植失敗」的勾拿掉'
+    + '／「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ထားသော်လည်း ရလဒ် 「အောင်မြင်」 ရွေးထားသည် - တကယ် ရိတ်သိမ်းစရာ မရှိလျှင် ရလဒ်ကို 「မအောင်မြင်」 ဟု ပြောင်းပါ။'
+    + ' သီးနှံ ရိတ်သိမ်းရရှိလျှင် 「စိုက်ပျိုးမှု မအောင်မြင်」 အမှန်ခြစ်ကို ပြန်ဖြုတ်ပါ';
   function closeProblem() {
     // 0.4.92 低5（第11任第四輪）：結案（含盤商、種子商結案／簽約）送出後在等主管確認時，同一位還能再送一次 → 後台出兩筆待確認。
     // state.closeWait 由打卡畫面的進度卡寫（renderProgress：後台最近一筆結案還「待主管確認」，或這支手機還有沒上傳的結案）
@@ -4469,21 +4521,20 @@
     const sel0 = $('farmer').value;
     if (!sel0 || sel0 === '__new') return '請先選要結案的農民／လယ်သမား ရွေးပါ';
     if (waitOf(sel0)) return WAIT_MSG; // 0.4.92 低5
+    if (failButSuccess()) return FAIL_BUT_SUCCESS;
     // 0.4.92 低1：價格打成「12,000」→ 原本被當沒填、提示「結案要填：價格」（明明有打）→ 先說請只填數字
     const badC = [['cPrice', '價格 ဈေးနှုန်း'], ['cYield', '產量 အထွက်နှုန်း']].filter(([id]) => { const el = $(id); return !!(el && el.validity && el.validity.badInput); }).map(([, n]) => n);
-    if (badC.length) return `${badC.join('、')}請只填數字（用 0～9 和小數點，不要用逗號）／ဂဏန်းသာ ဖြည့်ပါ (ကော်မာ မထည့်ပါနှင့်)`;
-    // 0.5.26（第23任，董事長「結案允許不填價格」）：作物死掉、沒收成——勾了種植失敗，或進行中試作／推廣的結果選「失敗」→ 價格、產量、收購客戶可以不填
-    //   （打卡頁的「填結果／結束」拿掉後，失敗的只能在這裡結；後台 saveFarmerClosing_ 同樣放行）；有填的照樣要大於 0
     const failClose = typeof closeFailNow === 'function' && closeFailNow();
+    if (badC.length && !failClose) return `${badC.join('、')}請只填數字（用 0～9 和小數點，不要用逗號）／ဂဏန်းသာ ဖြည့်ပါ (ကော်မာ မထည့်ပါနှင့်)`;
+    // 0.5.26（第23任，董事長「結案允許不填價格」）：作物死掉、沒收成——勾了種植失敗，或進行中試作／推廣的結果選「失敗」→ 價格、產量、收購客戶可以不填
+    //   （打卡頁的「填結果／結束」拿掉後，失敗的只能在這裡結；後台 saveFarmerClosing_ 同樣放行）
+    //   沒收成時這幾格收起來了，填錯的不擋（看不到、改不了），後台不收 0 和負數
     const miss = failClose ? [] : [['cPrice', '價格 ဈေးနှုန်း'], ['cYield', '產量 အထွက်နှုန်း'], ['cBuyer', '收購客戶 ဝယ်သူ']].filter(([id]) => !String($(id).value).trim()).map(([, n]) => n);
     // 抓BUG第1輪（小助手1）：存檔提示裡結案只列這一句；原本沒說作物失敗（勾種植失敗或結果選失敗）就不用填 → 業務以為一定要編價格。舊頁面沒有種植失敗勾選就不加
-    // 抓BUG第2輪（小助手2 提、第24任修）：勾了種植失敗、但試作／推廣結果選「成功」＝矛盾，價格照要填 → 原本提示還說「勾種植失敗就不用填」，業務會困惑；這時改說要把結果改成失敗
-    const contra = typeof document !== 'undefined' && !!document.getElementById('cPlantFail') && typeof closePlantFailOn === 'function' && closePlantFailOn()
-      && !!document.getElementById('closeTrialBox') && !$n('closeTrialBox').hidden && $n('cTrialOutcome').value === '成功';
-    if (miss.length) return `結案要填：${miss.join('、')}／စာရင်းပိတ်ရန် ဖြည့်ပါ` + (contra ? '（勾了「種植失敗」但結果選「成功」：真的沒收成請把結果改成「失敗」就不用填／「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ထားသော်လည်း ရလဒ် 「အောင်မြင်」 ရွေးထားသည် - တကယ် ရိတ်သိမ်းစရာ မရှိလျှင် ရလဒ်ကို 「မအောင်မြင်」 ဟု ပြောင်းပါက ဖြည့်ရန် မလိုပါ）'
-      : typeof document !== 'undefined' && document.getElementById('cPlantFail') ? '（作物失敗沒收成：勾「種植失敗」或結果選「失敗」就不用填／သီးနှံ မအောင်မြင်၍ ရိတ်သိမ်းစရာ မရှိလျှင် 「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ပါ သို့မဟုတ် ရလဒ် 「မအောင်မြင်」 ရွေးပါက ဖြည့်ရန် မလိုပါ）' : '');
+    if (miss.length) return `結案要填：${miss.join('、')}／စာရင်းပိတ်ရန် ဖြည့်ပါ`
+      + (typeof document !== 'undefined' && document.getElementById('cPlantFail') ? '（作物失敗沒收成：勾「種植失敗」或結果選「失敗」就不用填／သီးနှံ မအောင်မြင်၍ ရိတ်သိမ်းစရာ မရှိလျှင် 「စိုက်ပျိုးမှု မအောင်မြင်」 ခြစ်ပါ သို့မဟုတ် ရလဒ် 「မအောင်မြင်」 ရွေးပါက ဖြည့်ရန် မလိုပါ）' : '');
     // 2號 0.4.63 低#6：輸入框的 min=0 只有表單送出才擋，這裡自己檢查：價格、產量要大於 0（不能負數或 0）
-    const bad = [['cPrice', '價格 ဈေးနှုန်း'], ['cYield', '產量 အထွက်နှုန်း']].filter(([id]) => (!failClose || String($(id).value).trim()) && !(Number($(id).value) > 0)).map(([, n]) => n);
+    const bad = [['cPrice', '價格 ဈေးနှုန်း'], ['cYield', '產量 အထွက်နှုန်း']].filter(([id]) => !failClose && !(Number($(id).value) > 0)).map(([, n]) => n);
     if (bad.length) return `${bad.join('、')}要大於 0／၀ ထက် ကြီးရမည်`;
     // 0.4.74 董事長「要，先填結果」：有進行中的試作／推廣 → 結果必填；失敗要填失敗紀錄。還沒查完不能送（不然會送出沒帶結果的結案）
     if (typeof document !== 'undefined' && document.getElementById('closeTrialBox')) { // 舊頁面沒有結果欄：照舊不擋（後台照舊寫「結束」）
@@ -4515,12 +4566,14 @@
     if (vt) vt.textContent = `${cat}結案（簽約） ${cat === '盤商' ? 'ကုန်သည်' : 'မျိုးစေ့ဆိုင်'} စာရင်းပိတ်（စာချုပ်）`; // 第24任 第六批⑫：不再像一般拜訪頁（抽函式跑的舊測試沒有 $）
     refreshDealerSign(); refreshSave();
   }
+  /** 價格、產量、收購客戶。沒收成時這三格收起來了，先填過的也不送：不然審核卡寫 500、30 籃，看起來像正常賣掉。字留在格子裡，改回成功還在 */
+  const soldValue = id => (closeFailNow() ? '' : $(id).value.trim());
   function collectClosing() {
     if (state.dealerClose) return { outcome: $n('dcOutcome').value, note: $n('dcNote').value.trim() }; // 0.4.42 盤商、種子商
     if ((state.cat === '盤商' || state.cat === '種子商') && dealerSignOn()) return { outcome: '簽約', note: $n('dcNote').value.trim() }; // 0.4.75 董事長：盤商、種子商以簽約才結案（後台由 2 號接受「簽約」）
     if (state.cat !== '結案') return null;
     // 0.4.62 董事長：結案加原因、進度（可不填；舊頁面沒有這兩格送空白）；0.4.74 加 group、trialResult（用 Object.assign，舊手機瀏覽器不支援物件展開）
-    return Object.assign({ region: $('cRegion').value, price: $('cPrice').value.trim(), yield: $('cYield').value.trim(), buyer: $('cBuyer').value.trim(), phone: $('cPhone').value.trim(),
+    return Object.assign({ region: $('cRegion').value, price: soldValue('cPrice'), yield: soldValue('cYield'), buyer: soldValue('cBuyer'), phone: $('cPhone').value.trim(),
       reason: $n('cReason').value.trim(), progress: $n('cProgress').value.trim() }, closeTrialFields(),
       typeof document !== 'undefined' && document.getElementById('measureBox') && collectMeasure() ? { measure: collectMeasure() } : {}); // 0.4.77 採收量測（全空不送）
   }
@@ -5721,11 +5774,12 @@
     const sw = stageWarnNow();
     if (sw && !confirm(stageWarnText(sw.stage, sw.w) + '\n\n確定生長階段沒選錯、要送出嗎？\nကြီးထွားမှုအဆင့် ရွေးထားသည်မှာ မမှားကြောင်း သေချာပြီး ပို့မည်လား။')) return false;
     if (state.cat === '結案') { // 0.4.33 董事長：怕業務結案按錯 → 送出前再確認一次
+      if (!askSowDate()) return false;
       const ou = state.options || {};
-      const box = $n('closeTrialBox');
-      if (!confirm(closeConfirmText({ who: optText() || $('pName').value, price: $('cPrice').value, yield: $('cYield').value, buyer: $('cBuyer').value,
+      const box = $n('closeTrialBox'), failClose = typeof closeFailNow === 'function' && closeFailNow();
+      if (!confirm(closeConfirmText({ who: optText() || $('pName').value, price: soldValue('cPrice'), yield: soldValue('cYield'), buyer: soldValue('cBuyer'),
         trialOutcome: box && !box.hidden && $n('cTrialOutcome').value ? $n('cTrialOutcome').value : '', priceUnit: ou.priceUnit, yieldUnit: ou.yieldUnit, closeConfirm: !!(state.options && state.options.closeConfirm),
-        fail: typeof closeFailNow === 'function' && closeFailNow(), trialCat: box && !box.hidden && state.closeTrial ? state.closeTrial.cat : '' }))) return false; // 抓BUG第1輪（小助手1）：作物失敗、推廣結果的字
+        fail: failClose, trialCat: box && !box.hidden && state.closeTrial ? state.closeTrial.cat : '' }))) return false; // 抓BUG第1輪（小助手1）：作物失敗、推廣結果的字
     }
     if (dealerSignOn() && !confirm(dealerSignConfirmText(state.cat, optText(), $n('dcNote').value.trim()))) return false;
     if (state.dealerClose && !confirm(dealerCloseConfirmText(state.cat, optText(), $n('dcOutcome').value, $n('dcNote').value.trim()))) return false;
@@ -6445,7 +6499,7 @@
      防無限重整：同一對「網頁標記｜程式標記」只重整一次（記在 sessionStorage）；記不下來就不重整 */
   // 0.4.98（第13任 手機7）：原本固定 '0491-1'，之後 index.html 改過（0.4.96 加「播種」選項）標記沒跟著換 → 新程式配舊網頁偵測不到。
   // 改成跟版號一樣（config.js appVersion、index.html app-build、這裡三個一起改；test-0498_第13任.js 檢查三個相同）
-  const APP_BUILD = 'build-20261225-230757'; // 要跟 index.html 的 app-build 一模一樣
+  const APP_BUILD = 'build-20261226-213738'; // 要跟 index.html 的 app-build 一模一樣
   function buildCheck() {
     try {
       const m = document.querySelector && document.querySelector('meta[name="app-build"]');

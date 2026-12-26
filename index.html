@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6b3a">
 <!-- 0.4.91 中1：版本標記，要跟 app.js 的 APP_BUILD 一模一樣（改 index.html 或 app.js 時兩邊一起改；test-mobile0491 會比對）。不一樣＝新舊混用，app.js 會重新整理一次 -->
-<meta name="app-build" content="build-20261225-230757">
+<meta name="app-build" content="build-20261226-213738">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="田間打卡">
 <link rel="manifest" href="manifest.json">
@@ -401,7 +401,7 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
 /* 第24任 第六批④ */ .fpick{display:flex;gap:8px;margin-bottom:8px} .fpick input{flex:1} #farmerNewBtn{flex:none;min-height:48px;padding:4px 14px;font-weight:700;border:1.5px solid var(--paddy);color:var(--paddy);background:var(--bg);border-radius:10px} #farmerNewBtn .my{display:block;font-size:.7rem}
 .fhits{list-style:none;margin:0 0 8px;padding:0;border:1px solid var(--line);border-radius:10px;max-height:50vh;overflow:auto} .fhits li+li{border-top:1px solid var(--line)} .fhits button{display:block;width:100%;min-height:48px;text-align:left;background:var(--bg);border:0;padding:8px 12px;cursor:pointer} .fhits .sub{font-size:.85rem} .fhits .none{padding:10px 12px;color:var(--muted)}
 /* 第24任 第六批⑪：結案先問結果；失敗時藏起價格、產量、收購客戶、採收量測 */
-.closefirst{margin:0 0 4px} #closeBox.failed #closeRow>div:has(#cPrice),#closeBox.failed #closeRow>div:has(#cYield),#closeBox.failed #closeRow>div:has(#cBuyer),#closeBox.failed #measureBox{display:none}
+.closefirst{margin:0 0 4px} #closeBox.failed .soldcell,#closeBox.failed #measureBox{display:none} /* 不要用 :has：舊手機的瀏覽器不認得，整條失效，四塊都收不起來 */
 #closeTrialBox,#cPlantFailLab{margin-bottom:10px}
 #testTag[hidden]+#appVer+#testTag2{display:none}
 /* 第24任 第六批③；第28任改成不收合的分段標題 */ #profileMore>.morehead{min-height:48px;display:flex;align-items:center;font-weight:700;color:var(--paddy)} #profileMore>.morehead .my{display:inline;margin-left:6px}
@@ -847,9 +847,9 @@ label.chk input[type=checkbox]:disabled{opacity:.6} label.chk input[type=checkbo
       <!-- 0.4.62 董事長截圖：1～5 排成同一列（窄螢幕自動換行），後面加「原因」「進度」 -->
       <div class="closerow" id="closeRow">
       <div><label class="lab" for="cRegion">1. 地區<span class="my">ဒေသ</span></label><select id="cRegion"></select></div>
-        <div><label class="lab" for="cPrice">2. 價格（必填）<span class="my">ဈေးနှုန်း (မဖြစ်မနေ)</span><small class="cunit-price"></small></label><input type="number" id="cPrice" min="0" step="any" inputmode="decimal" placeholder="例 12000／ဥပမာ 12000"></div>
-        <div><label class="lab" for="cYield">3. 產量（必填）<span class="my">အထွက်နှုန်း (မဖြစ်မနေ)</span><small class="cunit-yield"></small></label><input type="number" id="cYield" min="0" step="any" inputmode="decimal" placeholder="例 60／ဥပမာ 60"></div>
-      <div><label class="lab" for="cBuyer">4. 收購客戶（必填）<span class="my">ဝယ်သူ (မဖြစ်မနေ)</span></label><input type="text" id="cBuyer" maxlength="80" placeholder="例：Golden 糧行／U Aung／ဥပမာ - Golden ဆန်ဆိုင်／U Aung"></div>
+        <div class="soldcell"><label class="lab" for="cPrice">2. 價格（必填）<span class="my">ဈေးနှုန်း (မဖြစ်မနေ)</span><small class="cunit-price"></small></label><input type="number" id="cPrice" min="0" step="any" inputmode="decimal" placeholder="例 12000／ဥပမာ 12000"></div>
+        <div class="soldcell"><label class="lab" for="cYield">3. 產量（必填）<span class="my">အထွက်နှုန်း (မဖြစ်မနေ)</span><small class="cunit-yield"></small></label><input type="number" id="cYield" min="0" step="any" inputmode="decimal" placeholder="例 60／ဥပမာ 60"></div>
+      <div class="soldcell"><label class="lab" for="cBuyer">4. 收購客戶（必填）<span class="my">ဝယ်သူ (မဖြစ်မနေ)</span></label><input type="text" id="cBuyer" maxlength="80" placeholder="例：Golden 糧行／U Aung／ဥပမာ - Golden ဆန်ဆိုင်／U Aung"></div>
       <div><label class="lab" for="cPhone">5. 電話<span class="my">ဖုန်း</span></label><input type="tel" id="cPhone" maxlength="30" inputmode="tel" placeholder="例：09 123 456 789／ဥပမာ - 09 123 456 789"></div>
       <div><label class="lab" for="cReason">6. 原因<span class="my">အကြောင်းရင်း</span></label><input type="text" id="cReason" maxlength="300" placeholder="例：收成完、全部賣掉／ရိတ်ပြီး ရောင်းပြီး"></div>
       <div><label class="lab" for="cProgress">7. 進度<span class="my">တိုးတက်မှု</span></label><input type="text" id="cProgress" maxlength="300" placeholder="例：已收成 8 成，剩下下週賣／ဥပမာ - ၈၀% ရိတ်ပြီး၊ ကျန်သည်များ နောက်အပတ် ရောင်းမည်"></div>
